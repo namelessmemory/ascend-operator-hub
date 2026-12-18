@@ -1,0 +1,57 @@
+section: "官方技术文档与 Profiling 工具链"
+description: "华为昇腾 CANN、Ascend C 官方文档入口及 msprof / msOpProf / msPTI 等官方性能采集与分析工具链网址。"
+items:
+  - title: "华为昇腾官方文档中心（CANN / Ascend C / MindStudio / msProf）"
+    url: "https://www.hiascend.com/document"
+    archive_url: ""
+    type: "doc"
+    topics: ["cann", "ascend-c", "msprof"]
+    soc: ["910A", "910B", "Atlas-A2", "Atlas-A3", "310P"]
+    cann: "7.0+"
+    tldr: "昇腾全栈官方文档总入口，包含 CANN 编程指南、Ascend C 算子开发与 MindStudio/msProf 性能调优手册。"
+    added_at: "2026-12"
+
+  - title: "Ascend/msprof（性能数据采集工具与文档）"
+    url: "https://github.com/Ascend/msprof"
+    archive_url: ""
+    type: "tool"
+    topics: ["msprof", "profiling"]
+    soc: ["generic"]
+    tldr: "昇腾官方命令行性能数据采集工具仓，用于抓取 CANN 层与 NPU 硬件执行耗时、流水线及带宽指标。"
+    added_at: "2026-12"
+
+  - title: "Ascend/msprof-analyze（自动化性能分析、对比与专家诊断 Advisor）"
+    url: "https://github.com/Ascend/msprof-analyze"
+    archive_url: ""
+    type: "tool"
+    topics: ["msprof", "profiling", "advisor"]
+    soc: ["generic"]
+    tldr: "官方 Profiling 自动化分析工具，提供性能统计对比、专家诊断 Advisor 与集群通信分析能力。"
+    added_at: "2026-12"
+
+  - title: "Ascend/msopprof（msOpProf 单算子级性能分析与仿真流水工具）"
+    url: "https://github.com/Ascend/msopprof"
+    archive_url: ""
+    type: "tool"
+    topics: ["msprof", "op-profiling", "simulator"]
+    soc: ["910B", "Atlas-A2", "Atlas-A3"]
+    tldr: "单算子级精细化性能剖析与仿真流水分析工具，覆盖实机采集与 Simulator 指令级流水诊断。"
+    added_at: "2026-12"
+
+  - title: "Ascend/mspti（MindStudio Profiling Tools Interface 底层采集 API）"
+    url: "https://github.com/Ascend/mspti"
+    archive_url: ""
+    type: "doc"
+    topics: ["msprof", "profiling", "api"]
+    soc: ["generic"]
+    tldr: "MindStudio 提供的 C/Python 底层 Profiling 接口库，支持自定义性能打点与细粒度采集工具开发。"
+    added_at: "2026-12"
+
+  - title: "Ascend/samples（官方 CANN / AscendCL / Ascend C 算子样例库）"
+    url: "https://github.com/Ascend/samples"
+    archive_url: ""
+    type: "repo"
+    topics: ["ascend-c", "samples", "cann"]
+    soc: ["generic"]
+    tldr: "华为昇腾官方样例总仓，收录 AscendCL 应用、Ascend C 自定义算子工程模板、构建与测试脚本。"
+    added_at: "2026-12"

@@ -1,0 +1,18 @@
+section: "PPT 讲义、分享视频与实战博客"
+description: "用于以网址形式收录大会 PPT、内部分享讲义、视频回放及深度技术博客（避免将大体积二进制文件直接提交进仓库）。"
+items: []
+
+# ==============================================================================
+# 录入模板：在 GitHub 网页端直接编辑本文件，将 items: [] 替换为下方格式即可：
+#
+# items:
+#   - title: "例：Ascend C 算子性能优化与 msprof 指标实战（大会 PPT）"
+#     url: "https://example.com/ascend-msprof-slides"
+#     archive_url: "https://web.archive.org/web/.../https://example.com/ascend-msprof-slides"
+#     type: "ppt"                  # 可选: ppt | video | blog | doc
+#     topics: ["msprof", "tiling"]
+#     soc: ["910B", "Atlas-A2"]
+#     cann: "8.0+"                 # 可选字段
+#     tldr: "一句话总结该 PPT/文章最核心的干货或结论，方便检索与 AI Agent 路由。"
+#     added_at: "2026-12"
+# ==============================================================================
