@@ -1,5 +1,5 @@
 section: "官方技术文档、Profiling 与排障工具链"
-description: "聚焦昇腾算子性能剖析（msprof/msOpProf）、内存与同步安全检查（msSanitizer）及精度定位（msProbe）核心工具链。"
+description: "聚焦昇腾算子官方文档、性能剖析（msprof/msOpProf）、内存与同步安全检查（msSanitizer）及精度定位（msProbe）核心工具链。"
 items:
   - title: "华为昇腾官方文档中心（CANN / Ascend C / MindStudio / msProf）"
     url: "https://www.hiascend.com/document"
@@ -7,9 +7,29 @@ items:
     tier: "S"
     type: "doc"
     topics: ["cann", "ascend-c", "msprof"]
+    soc: ["910B", "Atlas-A2", "Atlas-A3", "Atlas-A5"]
+    cann: "8.0+ / 9.0+"
+    tldr: "昇腾全栈官方文档 Web 门户入口（动态渲染）；Agent 检索建议优先搭配本地 knowledge/*.md 与下方 ReadTheDocs 静态文档。"
+    added_at: "2026-12"
+
+  - title: "Triton-Ascend 官方文档（ReadTheDocs）"
+    url: "https://triton-ascend.readthedocs.io/en/latest/"
+    archive_url: ""
+    tier: "S"
+    type: "doc"
+    topics: ["triton", "dsl", "docs"]
     soc: ["910B", "Atlas-A2", "Atlas-A3"]
-    cann: "8.0+"
-    tldr: "昇腾全栈官方文档总入口，包含 CANN 编程指南、Ascend C 算子开发与 MindStudio/msProf 性能调优手册。"
+    tldr: "Triton-Ascend 官方在线文档，包含安装、NPU 编程约束、Grid/UB 调优指南与 API 参考，比动态门户更便于 Agent 检索。"
+    added_at: "2026-12"
+
+  - title: "vLLM-Ascend 官方开发者文档（ReadTheDocs）"
+    url: "https://vllm-ascend.readthedocs.io/en/latest/"
+    archive_url: ""
+    tier: "S"
+    type: "doc"
+    topics: ["llm-serving", "docs", "optimization"]
+    soc: ["Atlas-A2", "Atlas-A3", "Atlas-A5"]
+    tldr: "vLLM-Ascend 官方技术文档，涵盖硬件代际支持矩阵、自定义算子接入、图模式与推理性能调优指南。"
     added_at: "2026-12"
 
   - title: "Ascend/msprof（性能数据采集工具）"
@@ -60,4 +80,14 @@ items:
     topics: ["precision", "debugging", "llm-serving"]
     soc: ["910B", "Atlas-A2", "Atlas-A3"]
     tldr: "全场景精度调试工具链，支持单算子与 vLLM/SGLang 推理场景的 Tensor/KV Cache Dump 与精度漂移定位。"
+    added_at: "2026-12"
+
+  - title: "TileLang 官方文档与主页"
+    url: "https://tilelang.com/"
+    archive_url: ""
+    tier: "A"
+    type: "doc"
+    topics: ["tilelang", "dsl", "docs"]
+    soc: ["cross-platform"]
+    tldr: "TileLang 官方文档门户，系统讲解 Tile 级显式流水、内存层次抽象与多后端（含昇腾）编程模型。"
     added_at: "2026-12"

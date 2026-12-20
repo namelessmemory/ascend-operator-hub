@@ -23,3 +23,5 @@ jobs:
           python-version: "3.12"
       - name: Validate YAML schemas and README sync
         run: python scripts/build_readme.py --check
+      - name: Smoke test query CLI
+        run: python scripts/query_hub.py --tier S --json > /dev/null

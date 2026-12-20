@@ -158,17 +158,31 @@ def render_readme(sections: list[tuple[str, dict[str, Any]]]) -> str:
     tier_a = sum(1 for item in all_items if item["tier"] == "A")
 
     lines: list[str] = [
-        "# Ascend Operator Hub（昇腾 AI 算子前沿知识库 V2）",
+        "# Ascend Operator Hub（V3：Agent-Native 昇腾 AI 算子开发全能知识库）",
         "",
-        "> **高信噪比、结构化网址驱动的 AI 算子核心知识库**：不存放大体积 PDF / PPT 二进制文件，只收录当下 AI 大模型训练/推理中权重最高的前沿论文、生产级算子库、Profiling/排障工具链与 Agent Skills。",
+        "> **Agent-Native + 高信噪比 + 硬件代际硬隔离**：不存放大体积 PDF / PPT 二进制文件，结合离线本地知识层（`SKILL.md` / `knowledge/` / `scripts/query_hub.py`）与结构化前沿链接库（`data/*.yaml`），支撑 AI Agent 与工程师完成从算子设计、编码、排障到 Profiling 调优的完整闭环。",
         "",
-        f"当前共收录 **{total_items}** 条已核验链接（**Tier S 必读核心：{tier_s}** ｜ **Tier A 重要参考：{tier_a}**），覆盖 **{len(sections)}** 个专题。新增/剔除准则与 30 秒免 Clone 录入教程见 [CONTRIBUTING.md](CONTRIBUTING.md)。",
+        f"当前共收录 **{total_items}** 条已核验链接（**Tier S 必读核心：{tier_s}** ｜ **Tier A 重要参考：{tier_a}**），覆盖 **{len(sections)}** 个专题。新增/剔除准则与硬件隔离规范见 [CONTRIBUTING.md](CONTRIBUTING.md)。",
         "",
-        "## 收录铁律（高权重 AI 负载 / 去冗杂原则）",
+        "## Agent 快速入口（本地离线知识 + 检索 CLI）",
         "",
-        "- **只留高权重**：优先覆盖 Attention / MLA、GEMM / Grouped GEMM、MoE 通算重叠（MC2 / DeepEP）、FP8 / FP4 / W4A16 低比特量化、CATLASS / Triton-Ascend / TileLang、`msprof` / `msSanitizer` / `msProbe`，以及 LLM-for-Kernel 基准与官方 Agent Skill。",
-        "- **坚决做减法**：拒绝传统 HPC 科学计算（如并行前缀和 / FP32 近似）、底层 Profiler 二次开发接口、入门大杂烩与高度重复综述；每条资源必须标明 `tier: S | A`。",
-        "- **人机共读 + 防失效**：`data/*.yaml` 为唯一数据源（`README.md` 由 `scripts/build_readme.py` 自动生成并按权重排序），易失效外链建议补充 `archive_url` 快照。",
+        "- **Agent 技能总入口**：[`SKILL.md`](SKILL.md)（三条铁律、技术栈决策树、防 Reward Hacking 检查表）",
+        "- **仓库引导文件**：[`AGENTS.md`](AGENTS.md)（Agent 启动与维护命令速查）",
+        "- **本地离线微架构与排障手册**：",
+        "  - [`knowledge/hardware_specs.md`](knowledge/hardware_specs.md) — AIC/AIV 分离架构、910B 片上存储预算与 A2 / A3 / A5 代际硬隔离矩阵",
+        "  - [`knowledge/msopprof_diagnosis.md`](knowledge/msopprof_diagnosis.md) — `msprobe` / `mssanitizer` / `msopprof` / `msprof-analyze` 瓶颈归因诊断矩阵",
+        "  - [`knowledge/ascendc_pitfalls.md`](knowledge/ascendc_pitfalls.md) — 32B 对齐、双缓冲 UB 减半、ND/NZ 布局、同步死锁与 FP32 累加防坑清单",
+        "- **确定性检索 CLI（零第三方依赖）**：`python scripts/query_hub.py --soc Atlas-A2 --topic mla --tier S --json`",
+        "",
+        "## 收录铁律与硬件隔离标签规范",
+        "",
+        "- **只留高权重**：优先覆盖 Attention / MLA / NSA、GEMM / Grouped GEMM、MoE 通算重叠（MC2 / DeepEP）、FP8 / FP4 / W4A16 低比特量化、CATLASS / PTO-ISA / AscendNPU-IR / Triton-Ascend / TileLang / SGLang-NPU / FlagGems、`msprof` / `msopprof` / `msSanitizer` / `msProbe`，以及高权威 LLM-for-Kernel 方法论与官方 Agent Skill。",
+        "- **硬件代际与跨平台硬隔离标签（`soc`）**：",
+        "  - 昇腾硬件：`910B`、`Atlas-A2`、`Atlas-A3`、`Ascend-950`、`Atlas-A5`（严禁将 `Atlas-A5` / `CANN 9.3+` 专属特性照搬至 `910B` / `Atlas-A2`）",
+        "  - 非昇腾参照：`nvidia-gpu` + `methodology-ref`（仅算法/架构参照）或 `methodology-only`（仅代理工作流方法论参照）",
+        "  - 通用标签：`cross-platform`（跨硬件理论/标准）、`generic`（与具体 SoC 无关的通用工具）",
+        "- **坚决做减法**：拒绝传统 HPC 科学计算、底层 Profiler 二次开发接口、已废弃/停更镜像与高度重复早期基准；每条资源必须标明 `tier: S | A`。",
+        "- **人机共读 + 防失效**：`data/*.yaml` 为唯一数据源（`README.md` 由 `scripts/build_readme.py` 自动生成并校验重复 URL），易失效外链请补充 `archive_url` 快照。",
         "",
         "## 目录导航",
         "",
@@ -224,11 +238,17 @@ def render_readme(sections: list[tuple[str, dict[str, Any]]]) -> str:
 
 def build_from_dir(repo_root: Path) -> str:
     sections: list[tuple[str, dict[str, Any]]] = []
+    seen_urls: dict[str, str] = {}
     for fname in DATA_ORDER:
         path = repo_root / "data" / fname
         content = path.read_text(encoding="utf-8")
         doc = load_yaml_text(content, fname)
         validate_doc(doc, fname)
+        for idx, item in enumerate(doc["items"], start=1):
+            norm_url = item["url"].rstrip("/")
+            if norm_url in seen_urls:
+                raise ValueError(f"{fname}: item #{idx} duplicates url {item['url']!r} already in {seen_urls[norm_url]}")
+            seen_urls[norm_url] = f"{fname}:#{idx}"
         sections.append((fname, doc))
     return render_readme(sections)
 

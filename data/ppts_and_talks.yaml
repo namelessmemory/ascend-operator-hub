@@ -1,19 +1,52 @@
 section: "PPT 讲义、分享视频与深度博客"
-description: "以网址形式收录高含金量的达芬奇微架构（Cube/Vector/MTE/UB Bank Conflict/L2 Swizzle）大会 PPT、视频与实战博客，拒绝大体积二进制文件入库。"
-items: []
+description: "以网址形式收录高含金量的达芬奇微架构、异步流水协同、MLA/MoE 融合与 Agent 实测调优深度博客与官方教程，拒绝大体积二进制文件入库。"
+items:
+  - title: "FlashAttention-4 官方技术博客（Tri Dao：非对称扩展、异步流水与 CuTe DSL）"
+    url: "https://tridao.me/blog/2026/flash4/"
+    archive_url: ""
+    tier: "S"
+    type: "blog"
+    topics: ["attention", "async-pipeline", "cute-dsl"]
+    soc: ["nvidia-gpu", "methodology-ref"]
+    tldr: "拆解 FA4 针对算力/SFU/带宽非对称扩展设计的异步流水线与软件指数近似，是理解昇腾 AIC/AIV 协同调优的优质跨平台读物。"
+    added_at: "2026-12"
 
-# ==============================================================================
-# 录入模板：在 GitHub 网页端直接编辑本文件，将 items: [] 替换为下方格式即可：
-#
-# items:
-#   - title: "例：Ascend C 算子性能优化与 msprof 指标实战（大会 PPT）"
-#     url: "https://example.com/ascend-msprof-slides"
-#     archive_url: "https://web.archive.org/web/.../https://example.com/ascend-msprof-slides"
-#     tier: "S"                    # 允许值: S（必读核心） | A（重要参考）
-#     type: "ppt"                  # 允许值: doc | tool | repo | skill | paper | ppt | video | blog
-#     topics: ["msprof", "tiling"]
-#     soc: ["910B", "Atlas-A2"]
-#     cann: "8.0+"                 # 可选字段
-#     tldr: "一句话总结该 PPT/文章最核心的干货或结论，方便检索与 AI Agent 路由。"
-#     added_at: "2026-12"
-# ==============================================================================
+  - title: "ResearchBoost-Agent 深度技术博客（Ascend 910C 实测调优与冻结裁判防作弊）"
+    url: "https://ydove0324.github.io/hx_resume/blog/researchboost/"
+    archive_url: ""
+    tier: "S"
+    type: "blog"
+    topics: ["agent", "profiling", "anti-hacking"]
+    soc: ["Atlas-A2", "Atlas-A3", "cross-platform"]
+    tldr: "详解如何用冻结裁判（frozen judge）杜绝 Agent Reward Hacking，并分享昇腾 910C 上的端到端实测调优闭环经验。"
+    added_at: "2026-12"
+
+  - title: "vLLM-Ascend 开发者指南源码（自定义算子、MLA/MoE 与图融合实战）"
+    url: "https://github.com/vllm-project/vllm-ascend/tree/main/docs/source/developer_guide"
+    archive_url: ""
+    tier: "S"
+    type: "doc"
+    topics: ["llm-serving", "mla", "moe", "fusion"]
+    soc: ["Atlas-A2", "Atlas-A3", "Atlas-A5"]
+    tldr: "直达 vLLM-Ascend 开发者指南目录，涵盖自定义融合算子接入、MLA/MoE 调度与图编译优化实践。"
+    added_at: "2026-12"
+
+  - title: "Triton-Ascend 官方调优教程集（UB 约束、对角线调度与 DSL 扩展）"
+    url: "https://github.com/Ascend/triton-ascend-ops/tree/main/tutorial"
+    archive_url: ""
+    tier: "A"
+    type: "doc"
+    topics: ["triton", "tiling", "ub-constraint"]
+    soc: ["910B", "Atlas-A2", "Atlas-A3"]
+    tldr: "官方 Triton-Ascend 实战教程目录，覆盖基础示例、UB 容量约束调优最佳实践与昇腾 DSL 扩展用法。"
+    added_at: "2026-12"
+
+  - title: "NVIDIA TileGym 技术博客（Tile 编程与实测驱动 Agent 优化实践）"
+    url: "https://github.com/NVIDIA/TileGym/tree/main/blog"
+    archive_url: ""
+    tier: "A"
+    type: "blog"
+    topics: ["methodology", "tile", "agent-skill"]
+    soc: ["nvidia-gpu", "methodology-only"]
+    tldr: "记录 Tile 级算子编程与 Question-Gated 检索实践，仅借鉴其先分析、再检索、全实测的 Agent 优化方法论。"
+    added_at: "2026-12"
