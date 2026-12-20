@@ -1,99 +1,130 @@
-section: "前沿学术论文（架构、算子与 Agent 调优）"
-description: "聚焦昇腾达芬奇架构评测、高精度/量化矩阵乘 Kernel 设计，以及 LLM/Agent 自动化算子生成的 arXiv 论文索引。"
+section: "前沿学术论文（核心 AI 负载与 LLM-for-Kernel）"
+description: "聚焦 Attention/MLA、MoE 通算重叠、低比特量化与 LLM/RL 自动化算子生成的顶层高权重论文，已剔除传统 HPC 科学计算与重复综述。"
 items:
-  - title: "Parallel Scan on Ascend AI Accelerators"
-    url: "https://arxiv.org/abs/2505.15112"
+  - title: "FlashAttention-3: Fast and Accurate Attention with Asynchrony and Low-precision"
+    url: "https://arxiv.org/abs/2407.08608"
     archive_url: ""
+    tier: "S"
     type: "paper"
-    topics: ["architecture", "ascend-c", "parallel-scan"]
-    soc: ["910B"]
-    tldr: "剖析 910B 上 2:1 的 AIV/AIC 分离布局、MTE 搬运引擎与 UB 约束，并给出并行前缀和高效实现。"
+    topics: ["attention", "async-pipeline", "fp8"]
+    soc: ["cross-platform"]
+    tldr: "异步流水掩盖与 FP8 低精度 Attention 的奠基性论文，其流水重叠与量化误差抑制思想可直接迁移至 Ascend C。"
     added_at: "2026-12"
 
-  - title: "SGEMM-cube: Precision-Recovery FP32 GEMM Approximation on Ascend NPUs with FP16 Matrix Engines"
-    url: "https://arxiv.org/abs/2507.23387"
+  - title: "DeepSeek-V3 Technical Report（MLA / 细粒度 FP8 / DualPipe 通算重叠）"
+    url: "https://arxiv.org/abs/2412.19437"
     archive_url: ""
+    tier: "S"
     type: "paper"
-    topics: ["architecture", "gemm", "cube", "precision"]
-    soc: ["910B"]
-    tldr: "利用昇腾 FP16 Cube 矩阵引擎实现高精度恢复的 FP32 SGEMM 近似方案，并分析软件显式管理片上存储的访存瓶颈。"
-    added_at: "2026-12"
-
-  - title: "Serving Large Language Models on Huawei CloudMatrix384"
-    url: "https://arxiv.org/abs/2506.12708"
-    archive_url: ""
-    type: "paper"
-    topics: ["architecture", "llm-serving", "cluster"]
-    soc: ["910B", "910C"]
-    tldr: "系统性介绍华为 CloudMatrix384 超节点架构、多 Die 互联带宽特性及大模型推理算子与服务优化。"
-    added_at: "2026-12"
-
-  - title: "Huawei Cloud Model-as-a-Service on the CloudMatrix384 SuperPod"
-    url: "https://arxiv.org/abs/2508.02520"
-    archive_url: ""
-    type: "paper"
-    topics: ["architecture", "llm-serving", "superpod"]
-    soc: ["910C"]
-    tldr: "进一步阐述 CloudMatrix384 SuperPod 在 MaaS 场景下的通信拓扑、算子协同与推理吞吐优化。"
+    topics: ["mla", "fp8", "moe", "comm-overlap"]
+    soc: ["cross-platform"]
+    tldr: "定义当代大模型算子三大核心战场：MLA 压缩注意力、细粒度 FP8 矩阵乘与 MoE 双流水通算重叠。"
     added_at: "2026-12"
 
   - title: "W4A16 Mixed-Precision Matrix Multiplication on Decoupled Architecture: Kernel Design and Memory Bottleneck Analysis for Ascend NPUs"
     url: "https://arxiv.org/abs/2601.16536"
     archive_url: ""
+    tier: "S"
     type: "paper"
     topics: ["gemm", "quantization", "memory-bottleneck"]
     soc: ["910B", "Atlas-A2"]
-    tldr: "针对 AIC/AIV 分离架构分析 W4A16 混合精度矩阵乘的访存瓶颈，给出反量化与 Cube 协同的 Kernel 设计。"
+    tldr: "针对 AIC/AIV 分离架构剖析 W4A16 混合精度矩阵乘的访存瓶颈，给出反量化与 Cube 协同的高效 Kernel 设计。"
     added_at: "2026-12"
 
-  - title: "AscendKernelGen: A Systematic Study of LLM-Based Kernel Generation for Neural Processing Units"
-    url: "https://arxiv.org/abs/2601.07160"
+  - title: "KernelBench: Can LLMs Write Efficient GPU Kernels?"
+    url: "https://arxiv.org/abs/2502.10517"
     archive_url: ""
+    tier: "S"
+    type: "paper"
+    topics: ["llm-for-kernels", "benchmark"]
+    soc: ["cross-platform"]
+    tldr: "AI 写 Kernel 领域的行业基准（fast_p 指标与分级评测），确立正确性与硬件加速比联合打分范式。"
+    added_at: "2026-12"
+
+  - title: "MultiKernelBench: A Multi-Platform Benchmark for Kernel Generation"
+    url: "https://arxiv.org/abs/2507.17773"
+    archive_url: ""
+    tier: "S"
     type: "paper"
     topics: ["llm-for-kernels", "benchmark", "ascend-c"]
-    soc: ["910B"]
-    tldr: "提出 Ascend-CoT 数据集、KernelGen-LM 模型与 NPUKernelBench 基准，系统研究大模型生成昇腾 Kernel 的瓶颈与强化学习方法。"
+    soc: ["910B", "cross-platform"]
+    tldr: "首个横跨 CUDA / Ascend C / Pallas TPU 的多硬件算子生成基准，揭示跨平台语料稀疏与少样本提示规律。"
     added_at: "2026-12"
 
-  - title: "AscendCraft: Automatic Ascend NPU Kernel Generation via DSL-Guided Transcompilation"
-    url: "https://arxiv.org/abs/2601.22760"
+  - title: "Kevin: Multi-Turn RL for Generating CUDA Kernels"
+    url: "https://arxiv.org/abs/2507.11948"
     archive_url: ""
+    tier: "S"
     type: "paper"
-    topics: ["llm-for-kernels", "dsl", "compiler"]
-    soc: ["910B"]
-    tldr: "通过轻量级抽象 DSL 对片上执行语义建模并转译降维至 Ascend C，绕过 LLM 直接手写复杂 Ascend C 语法的高失败率。"
+    topics: ["llm-for-kernels", "rl", "anti-hacking"]
+    soc: ["cross-platform"]
+    tldr: "多轮强化学习迭代调优 Kernel 的代表作，系统解决代理静默回退 PyTorch 与 Reward Hacking 作弊问题。"
     added_at: "2026-12"
 
   - title: "AscendOptimizer: Episodic Agent for Ascend NPU Operator Optimization"
     url: "https://arxiv.org/abs/2603.23566"
     archive_url: ""
+    tier: "S"
     type: "paper"
     topics: ["llm-for-kernels", "agent", "tiling"]
     soc: ["910B"]
     tldr: "面向已有算子的自动化调优 Agent，结合 Profiling 闭环搜索 Host Tiling、Rewind 消融归因并沉淀情景经验卡。"
     added_at: "2026-12"
 
-  - title: "CANN Bench: Benchmarking Ascend NPU Operator Generation and Verification"
-    url: "https://arxiv.org/abs/2607.20518"
-    archive_url: ""
-    type: "paper"
-    topics: ["benchmark", "verification", "ascend-c"]
-    soc: ["910B"]
-    tldr: "建立编译通过率、全用例精度与硬件真实加速比三维评测基准，强调拦截偷调高层 API 或单 Shape 硬编码等作弊行为。"
-    added_at: "2026-12"
-
   - title: "AgenticCANN: Automated Ascend C Operator Generation via Knowledge-Augmented Agentic Evolution"
     url: "https://arxiv.org/abs/2607.26661"
     archive_url: ""
+    tier: "S"
     type: "paper"
     topics: ["llm-for-kernels", "agent", "ascend-c"]
     soc: ["910B"]
     tldr: "采用分层领域知识路由与阶段自适应演化策略，弥补低语料环境下大模型生成 Ascend C 算子的能力缺口。"
     added_at: "2026-12"
 
+  - title: "CANN Bench: Benchmarking Ascend NPU Operator Generation and Verification"
+    url: "https://arxiv.org/abs/2607.20518"
+    archive_url: ""
+    tier: "S"
+    type: "paper"
+    topics: ["benchmark", "verification", "ascend-c"]
+    soc: ["910B"]
+    tldr: "建立编译通过率、全用例精度与硬件真实加速比三维评测基准，严厉拦截偷调高层 API 或单 Shape 硬编码。"
+    added_at: "2026-12"
+
+  - title: "Serving Large Language Models on Huawei CloudMatrix384"
+    url: "https://arxiv.org/abs/2506.12708"
+    archive_url: ""
+    tier: "A"
+    type: "paper"
+    topics: ["architecture", "llm-serving", "cluster"]
+    soc: ["910B", "910C"]
+    tldr: "系统性介绍华为 CloudMatrix384 超节点架构、多 Die 互联带宽特性及大模型推理通信/算子协同优化。"
+    added_at: "2026-12"
+
+  - title: "AscendKernelGen: A Systematic Study of LLM-Based Kernel Generation for Neural Processing Units"
+    url: "https://arxiv.org/abs/2601.07160"
+    archive_url: ""
+    tier: "A"
+    type: "paper"
+    topics: ["llm-for-kernels", "benchmark", "ascend-c"]
+    soc: ["910B"]
+    tldr: "提出 Ascend-CoT 数据集、KernelGen-LM 与 NPUKernelBench，系统研究大模型生成昇腾 Kernel 的 SFT/RL 路径。"
+    added_at: "2026-12"
+
+  - title: "AscendCraft: Automatic Ascend NPU Kernel Generation via DSL-Guided Transcompilation"
+    url: "https://arxiv.org/abs/2601.22760"
+    archive_url: ""
+    tier: "A"
+    type: "paper"
+    topics: ["llm-for-kernels", "dsl", "compiler"]
+    soc: ["910B"]
+    tldr: "通过轻量级抽象 DSL 对片上执行语义建模并转译降维至 Ascend C，绕过 LLM 直接手写底层语法的高失败率。"
+    added_at: "2026-12"
+
   - title: "AscendGYM: Cost-Aware Kernel Optimization Benchmark for Ascend NPUs"
     url: "https://arxiv.org/abs/2611.17621"
     archive_url: ""
+    tier: "A"
     type: "paper"
     topics: ["benchmark", "llm-for-kernels", "cost-aware"]
     soc: ["910B"]

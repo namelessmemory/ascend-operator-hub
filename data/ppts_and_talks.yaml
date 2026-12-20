@@ -1,5 +1,5 @@
-section: "PPT 讲义、分享视频与实战博客"
-description: "用于以网址形式收录大会 PPT、内部分享讲义、视频回放及深度技术博客（避免将大体积二进制文件直接提交进仓库）。"
+section: "PPT 讲义、分享视频与深度博客"
+description: "以网址形式收录高含金量的达芬奇微架构（Cube/Vector/MTE/UB Bank Conflict/L2 Swizzle）大会 PPT、视频与实战博客，拒绝大体积二进制文件入库。"
 items: []
 
 # ==============================================================================
@@ -9,7 +9,8 @@ items: []
 #   - title: "例：Ascend C 算子性能优化与 msprof 指标实战（大会 PPT）"
 #     url: "https://example.com/ascend-msprof-slides"
 #     archive_url: "https://web.archive.org/web/.../https://example.com/ascend-msprof-slides"
-#     type: "ppt"                  # 可选: ppt | video | blog | doc
+#     tier: "S"                    # 允许值: S（必读核心） | A（重要参考）
+#     type: "ppt"                  # 允许值: doc | tool | repo | skill | paper | ppt | video | blog
 #     topics: ["msprof", "tiling"]
 #     soc: ["910B", "Atlas-A2"]
 #     cann: "8.0+"                 # 可选字段

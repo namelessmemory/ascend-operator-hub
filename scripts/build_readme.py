@@ -16,14 +16,16 @@ from typing import Any
 
 DATA_ORDER = [
     "docs_and_tools.yaml",
+    "core_ops_and_dsl.yaml",
     "skills.yaml",
     "papers.yaml",
-    "dsl_and_cases.yaml",
     "ppts_and_talks.yaml",
 ]
 
-REQUIRED_FIELDS = ("title", "url", "type", "topics", "soc", "tldr", "added_at")
+REQUIRED_FIELDS = ("title", "url", "tier", "type", "topics", "soc", "tldr", "added_at")
+ALLOWED_TIERS = {"S", "A"}
 ALLOWED_TYPES = {"doc", "tool", "repo", "skill", "paper", "ppt", "video", "blog"}
+TIER_ORDER = {"S": 0, "A": 1}
 
 
 def _strip_inline_comment(text: str) -> str:
@@ -133,6 +135,8 @@ def validate_doc(doc: dict[str, Any], filename: str) -> None:
         for field in REQUIRED_FIELDS:
             if field not in item:
                 raise ValueError(f"{filename}: item #{idx} missing required field '{field}'")
+        if item["tier"] not in ALLOWED_TIERS:
+            raise ValueError(f"{filename}: item #{idx} has invalid tier {item['tier']!r}")
         if item["type"] not in ALLOWED_TYPES:
             raise ValueError(f"{filename}: item #{idx} has invalid type {item['type']!r}")
         url = item["url"]
@@ -148,36 +152,37 @@ def _esc_md(text: str) -> str:
 
 
 def render_readme(sections: list[tuple[str, dict[str, Any]]]) -> str:
-    total_items = sum(len(doc["items"]) for _, doc in sections)
+    all_items = [item for _, doc in sections for item in doc["items"]]
+    total_items = len(all_items)
+    tier_s = sum(1 for item in all_items if item["tier"] == "S")
+    tier_a = sum(1 for item in all_items if item["tier"] == "A")
+
     lines: list[str] = [
-        "# Ascend Operator Hub（昇腾算子知识库）",
+        "# Ascend Operator Hub（昇腾 AI 算子前沿知识库 V2）",
         "",
-        "> **以结构化网址为核心的昇腾（Ascend NPU）算子知识与调优资源导航**：不直接存放大体积 PDF / PPT 二进制文件，所有文档、论文、PPT 与 Agent Skill 均以轻量化 YAML 索引维护，支持人机共读与自动化死链巡检。",
+        "> **高信噪比、结构化网址驱动的 AI 算子核心知识库**：不存放大体积 PDF / PPT 二进制文件，只收录当下 AI 大模型训练/推理中权重最高的前沿论文、生产级算子库、Profiling/排障工具链与 Agent Skills。",
         "",
-        f"当前已收录 **{total_items}** 条已核验链接（覆盖 **{len(sections)}** 个专题分类）。新增或补充链接（包括大会 PPT、视频、博客）请查看 [CONTRIBUTING.md](CONTRIBUTING.md)。",
+        f"当前共收录 **{total_items}** 条已核验链接（**Tier S 必读核心：{tier_s}** ｜ **Tier A 重要参考：{tier_a}**），覆盖 **{len(sections)}** 个专题。新增/剔除准则与 30 秒免 Clone 录入教程见 [CONTRIBUTING.md](CONTRIBUTING.md)。",
+        "",
+        "## 收录铁律（高权重 AI 负载 / 去冗杂原则）",
+        "",
+        "- **只留高权重**：优先覆盖 Attention / MLA、GEMM / Grouped GEMM、MoE 通算重叠（MC2 / DeepEP）、FP8 / FP4 / W4A16 低比特量化、CATLASS / Triton-Ascend / TileLang、`msprof` / `msSanitizer` / `msProbe`，以及 LLM-for-Kernel 基准与官方 Agent Skill。",
+        "- **坚决做减法**：拒绝传统 HPC 科学计算（如并行前缀和 / FP32 近似）、底层 Profiler 二次开发接口、入门大杂烩与高度重复综述；每条资源必须标明 `tier: S | A`。",
+        "- **人机共读 + 防失效**：`data/*.yaml` 为唯一数据源（`README.md` 由 `scripts/build_readme.py` 自动生成并按权重排序），易失效外链建议补充 `archive_url` 快照。",
         "",
         "## 目录导航",
         "",
     ]
 
     for idx, (fname, doc) in enumerate(sections, start=1):
-        count = len(doc["items"])
-        lines.append(f"{idx}. **{doc['section']}**（`{count}` 条）— 数据源：[`data/{fname}`](data/{fname})")
-
-    lines.extend([
-        "",
-        "---",
-        "",
-        "## 资源结构约定",
-        "",
-        "- **唯一数据源**：`data/*.yaml`（`README.md` 由 `python scripts/build_readme.py` 自动生成，请勿手工修改本文件表格）。",
-        "- **防失效机制**：建议为易失效的 PPT / 博客补充 `archive_url`（如 Wayback Machine 快照）；`templates/workflows/` 下已预置每周自动死链检查与 README 同步校验模板。",
-        "- **AI Agent 友好**：每条记录均标注 `type`、`topics`、`soc` 与 `tldr`，Agent 可先读取轻量 YAML 定位所需资料再按需访问外链。",
-        "",
-    ])
+        items = doc["items"]
+        sc = sum(1 for x in items if x["tier"] == "S")
+        ac = sum(1 for x in items if x["tier"] == "A")
+        lines.append(f"{idx}. **{doc['section']}**（`{len(items)}` 条：S=`{sc}` / A=`{ac}`）— 数据源：[`data/{fname}`](data/{fname})")
 
     for fname, doc in sections:
         lines.extend([
+            "",
             "---",
             "",
             f"## {doc['section']}",
@@ -185,19 +190,20 @@ def render_readme(sections: list[tuple[str, dict[str, Any]]]) -> str:
             f"> {doc['description']}（数据源：[`data/{fname}`](data/{fname})）",
             "",
         ])
-        items = doc["items"]
+        items = sorted(doc["items"], key=lambda x: TIER_ORDER[x["tier"]])
         if not items:
             lines.extend([
-                f"暂无条目。可直接编辑 [`data/{fname}`](data/{fname}) 并按文件内模板添加 PPT / 分享视频 / 博客网址。",
+                f"暂无条目。可直接编辑 [`data/{fname}`](data/{fname}) 并按文件内模板添加高价值 PPT / 视频 / 博客网址。",
                 "",
             ])
             continue
 
         lines.extend([
-            "| 资源名称 | 类型 | 适用硬件 | 标签 | 核心摘要（TL;DR） |",
-            "| :--- | :---: | :--- | :--- | :--- |",
+            "| 权重 | 资源名称 | 类型 | 适用硬件 | 标签 | 核心摘要（TL;DR） |",
+            "| :---: | :--- | :---: | :--- | :--- | :--- |",
         ])
         for item in items:
+            tier_cell = "**S**" if item["tier"] == "S" else "A"
             title = _esc_md(item["title"])
             url = item["url"]
             archive = item.get("archive_url") or ""
@@ -210,10 +216,10 @@ def render_readme(sections: list[tuple[str, dict[str, Any]]]) -> str:
             tldr = _esc_md(item["tldr"])
             if item.get("cann"):
                 tldr = f"[CANN {item['cann']}] {tldr}"
-            lines.append(f"| {link_cell} | {item_type} | {soc} | {topics} | {tldr} |")
+            lines.append(f"| {tier_cell} | {link_cell} | {item_type} | {soc} | {topics} | {tldr} |")
         lines.append("")
 
-    return "\n".join(lines)
+    return "\n".join(lines).rstrip() + "\n"
 
 
 def build_from_dir(repo_root: Path) -> str:
