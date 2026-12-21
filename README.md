@@ -2,7 +2,7 @@
 
 > **纯参考知识库 + 离线微架构与模式手册 + 硬件代际硬隔离**：本仓专为 AI Agent 与算子工程师**查阅参考**而构建，不预设全流程自动调优闭环或防作弊治理指令，也不存放大体积 PDF / PPT 二进制文件。
 
-当前共收录 **37** 条已核验外部链接（**Tier S 核心首选：23** ｜ **Tier A 重要参考：14**），**16** 条实战实证 **Kernel Skill 三元组 `σ=(c,s,e)`**（`TABOO`=6 ｜ `VERIFIED`=10），并配套 **7** 篇本地离线技术参考与 Meta-Skill 文档。新增/剔除准则与硬件隔离规范见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+当前共收录 **34** 条已核验外部链接（**Tier S 核心首选：23** ｜ **Tier A 重要参考：11**），**20** 条实战实证 **Kernel Skill 三元组 `σ=(c,s,e)`**（`TABOO`=9 ｜ `VERIFIED`=11），并配套 **7** 篇本地离线技术参考与 Meta-Skill 文档。新增/剔除准则与硬件隔离规范见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
 ## 本地离线参考知识与检索入口
 
@@ -21,6 +21,8 @@
   - 联合检索（JSON）：`python scripts/query_hub.py --scope all --soc Atlas-A5 --keyword "DeepEP" --json`
   - 查版本绑定禁忌红线：`python scripts/query_hub.py --skills --soc Atlas-A2 --cann 9.1.0 --kind taboo --json`
   - 查实战正向实证：`python scripts/query_hub.py --skills --keyword "32 KiB" --json`
+  - 查 L1 硬实证 / 硬件基线 / 演进轨迹：`python scripts/query_hub.py --skills --grade L1 --json` ｜ `--hardware --soc 910B4` ｜ `--traces --soc Atlas-A5`
+  - 防过时与完整性门禁：`python scripts/check_freshness.py --offline`（线上加 `--json` 同步检测 HTTP 与 GitHub 活跃度）
 
 ## 收录原则与硬件隔离标签规范
 
@@ -34,43 +36,88 @@
 
 ## 目录导航
 
-1. **实战实证经验库：Kernel Skill 三元组 σ = (c, s, e)**（`16` 条：`TABOO`=`6` / `VERIFIED`=`10`）— 数据源：[`data/empirical_skills.yaml`](data/empirical_skills.yaml)
+1. **实战实证经验库：Kernel Skill 三元组 σ = (c, s, e)**（`20` 条：`TABOO`=`9` / `VERIFIED`=`11`）— 数据源：[`data/empirical_skills.yaml`](data/empirical_skills.yaml)
 2. **官方技术文档、Profiling 与排障工具链**（`6` 条：S=`5` / A=`1`）— 数据源：[`data/docs_and_tools.yaml`](data/docs_and_tools.yaml)
-3. **生产级核心算子库、模板引擎与多前端 DSL**（`24` 条：S=`14` / A=`10`）— 数据源：[`data/core_ops_and_dsl.yaml`](data/core_ops_and_dsl.yaml)
+3. **生产级核心算子库、模板引擎与多前端 DSL**（`21` 条：S=`14` / A=`7`）— 数据源：[`data/core_ops_and_dsl.yaml`](data/core_ops_and_dsl.yaml)
 4. **核心 AI 算子与硬件架构论文**（`5` 条：S=`3` / A=`2`）— 数据源：[`data/papers.yaml`](data/papers.yaml)
 5. **深度技术报告与架构解析博客**（`2` 条：S=`1` / A=`1`）— 数据源：[`data/deep_dives.yaml`](data/deep_dives.yaml)
 
 ---
 
+## 机器可读硬件基线与天花板表（Roofline / I-Cache 真源）
+
+> 按芯片 SKU 提供核数、片上 SRAM、L1 I-Cache、HBM 带宽、峰值算力与空核启动底噪参考值，用于计算效率比 η 与小 Shape 启动底噪（真机请以 PlatformAscendC 与实测微基准覆盖）。（数据源：[`data/hardware_baselines.yaml`](data/hardware_baselines.yaml)）
+
+| SKU | AIC / AIV | UB(物理/安全) / L1 | L1 I-Cache | HBM 参考 BW | Cube / Vec 峰值 | 空核底噪 | 复核 |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `ascend910b1_b2` | 24 / 48 | 192/172 KiB / 512 KiB | 32 (typical L1 I-Cache budget) | 1600 | 313-320 / 22 | TBD (measure on target) | `2026-12` |
+| `ascend910b3` | 20 / 40 | 192/172 KiB / 512 KiB | 32 (typical L1 I-Cache budget) | 1400 | 280 / 18 (FP32 ref) | 2.0 | `2026-12` |
+| `ascend910b4` | 20 / 40 | 192/172 KiB / 512 KiB | 32 (typical L1 I-Cache budget) | 1200 | 256 / 18 (FP32 ref) | 3.5 | `2026-12` |
+| `ascend910c_die` | TBD per SKU (query PlatformAscendC) / TBD per SKU (2x AIC) | 192/172 KiB / 512 KiB | 32 (typical L1 I-Cache budget) | 1600 (per die ref) | 376 (per die ref) / 24 (per die ref) | TBD (measure on target) | `2026-12` |
+| `ascend950` | 32 (1.65 GHz ref) / 64 (2 per AIC) | TBD (query PlatformAscendC)/TBD (query PlatformAscendC) KiB / TBD (query PlatformAscendC) KiB | Cube=32, Vector=16, SIMD-VF=8 | TBD (L2=5 TB/s, FixPipe=128 B/cyc/core 1C1V) | 4096 FMA/cyc/AICore (BF16/FP16) / MTE2 issue queue=16/AIV | TBD (measure on target) | `2026-09` |
+
+---
+
+## 实战调优轨迹库（多版本消融与正反例账本）
+
+> 记录真实算子从基线到逼近物理极限的逐步演进（单变量改动、.o/流水指标/算力变化与 KEEP/REVERT/TABOO 裁决），零编造数据。（数据源：[`data/tuning_traces.yaml`](data/tuning_traces.yaml)）
+
+### `TRACE-FIELD-ICACHE-001` — 910B 实机模板槽位精简、L1 I-Cache 压制与 CANN 9.1.0 noinline 翻车轨迹
+- **环境与算子**：`910B`, `Atlas-A2` ｜ CANN `9.1.0` ｜ `Ascend C multi-variant kernel (field tuning)` ｜ 复核 `2026-12`
+- **最终结果**：.o 压入 22.2 KiB / 26.3 KiB（< 32 KiB L1 I-Cache）提速立竿见影；定位并拉黑 CANN 9.1.0 __attribute__((noinline)) WA 0 分 Bug
+- **演进步骤**：
+  - Step 1 [KEEP] 模板槽位 7-slot -> 4-slot / 2-slot：降低二进制膨胀与调度分派开销
+  - Step 2 [KEEP] v36 精简冗余分支与内联，将设备端 .o 压到 22.2 KiB / 26.3 KiB（< 32 KiB L1 I-Cache），实测效果立竿见影
+  - Step 3 [TABOO] v37/v38 试图对设备端冷路径加 __attribute__((noinline)) 进一步压体积 -> 触发 CANN 9.1.0 编译器 Bug，线上 WA 0 分，已移除并写入 KS-COMP-001
+- **核心经验**：控制设备端代码体积必须靠减法与缩模板槽位，严禁在 CANN 9.1.0 对冷路径加 __attribute__((noinline))。（来源：`field-tuning`）
+
+### `TRACE-A5-FLASHMLA-001` — DeepSeek FlashMLA 昇腾 950 稀疏注意力前向/解码演进轨迹
+- **环境与算子**：`Ascend-950`, `Atlas-A5` ｜ CANN `9.2+` ｜ `DeepSeek Sparse Attention (DSA) Prefill & Decoding (h_q=64, d=512)` ｜ 复核 `2026-09`
+- **最终结果**：Prefill 达 410 TFLOPS（理论上限 95%），Decoding 达 360 TFLOPS（理论上限 83%）
+- **演进步骤**：
+  - Step 1 [KEEP] 算存比建模选 h_q=64（vs h_q=128 会占满 256 KB L0C 且 MMAD M=64 已打满 Cube）
+  - Step 2 [TABOO] 排除 L0C 原地 rescale 方案（搬出再乘单位阵需 64x64x512 FP32 MMAD，关 HF32 时耗时 8192 周期）-> 改将 FP32 accumulator 放 Vector Core
+  - Step 3 [TABOO] 排除 1C1V 方案（MTE2 issue queue=16 仅够 32 token、Dequant 受限、FixPipe 要求 B_TOPK > 73.14）-> 采用 1C2V
+  - Step 4 [TABOO] 排除稀疏 KV 直接 GM->L1（BIU 仅源目的均连续才合并，卡在 L2 带宽）-> 改走 GM->UB->SIMD VF ND2NZ->L1
+  - Step 5 [KEEP] 启用 skip-scale（RESCALE_THRES=6）、gather2（burst_count=2）、KV data/scale 同 token 相邻排布，以及 VLOOP + 融合 main/drain 循环控制 Cube 32K / Vector 16K / VF 8K icache
+- **核心经验**：硬件微架构硬约束（MTE2 队列深度、BIU 合并条件、8K/16K/32K I-Cache）必须在写流水前定量建模排除死路。（来源：`https://github.com/deepseek-ai/FlashMLA/blob/main/docs/20260930-ascend-prefill-deep-dive-zh.md`）
+
+
+---
+
 ## 实战实证经验库：Kernel Skill 三元组 σ = (c, s, e)
 
-> 每条经验严格按 σ = (适用条件 c, 策略/禁忌 s, 实测正反例证据 e) 记录，区分 VERIFIED 正向实证与 TABOO 禁忌红线；严禁无版本边界或无实测证据的空泛口号。（数据源：[`data/empirical_skills.yaml`](data/empirical_skills.yaml) ｜ 元规则：[`knowledge/meta_skills.md`](knowledge/meta_skills.md)）
+> 每条经验严格按 σ = (适用条件 c, 策略/禁忌 s, 实测正反例证据 e) 记录，并附带证据等级（L1 带数字实测 / L2 官方量化 / L3 经验法则）、复核日期 verified_at 与已测 CANN 版本列表。（数据源：[`data/empirical_skills.yaml`](data/empirical_skills.yaml) ｜ 元规则：[`knowledge/meta_skills.md`](knowledge/meta_skills.md)）
 
 ### 禁忌红线（`TABOO` — 触发即 WA / 死锁 / 严重退化）
 
-| ID | 权重 | 硬件 / CANN | 适用条件 `c` | 策略/禁忌 `s` | 实测正反例证据 `e` | 来源 |
-| :--- | :---: | :--- | :--- | :--- | :--- | :--- |
-| `KS-COMP-001` | **S** | `910B`, `Atlas-A2`<br>CANN `9.1.0` | CANN 9.1.0，Ascend 910B / Atlas A2，使用 BiSheng 编译器编译设备端 Ascend C Kernel，试图通过给冷路径函数加 __attribute__((noinline)) 减小 .o 体积或内联膨胀 | **CANN 9.1.0 设备端冷路径严禁加 __attribute__((noinline))**：严禁在设备端冷路径函数上添加 __attribute__((noinline))；若需控制 .o 体积，改为精简模板槽位、合并重复逻辑或拆分 TilingKey 分派 | 反例：v37/v38 在设备端冷路径添加 __attribute__((noinline)) 后触发 CANN 9.1.0 编译器 Bug，本地部分用例看似正常或易漏检，导致线上判题 WA 0 分；移除后恢复正常（仅锁定于 CANN 9.1.0，升级版本后需独立复测） | `field-tuning` |
-| `KS-PROF-001` | **S** | `generic`<br>CANN `8.0+ / 9.0+` | 使用 msprof / torch_npu.profiler 做优化前后对比或全链路热点排序时 | **Profiling 同名 OP Type 混叠统计与 WAIT_ANCHOR 假热点误归因**：优化前后对照组必须使用不同 OP Type 名称或独立采集进程目录；排序热点前先剔除 wait_ratio = Wait/(Total+Wait) > 0.95 且自身耗时 < 100 us 的等待锚点算子，并排查是否出现在首尾采集边界截断处；发现未掩盖 AI_CPU 任务优先消除回退 | 反例：msprof 按 OP Type 聚合统计，同名 Kernel 会把优化前后数据混叠得出虚假加速/回退；把 WAIT_ANCHOR 小算子当成主瓶颈优化会完全浪费调优轮次 | `Ascend/agent-skills` |
-| `KS-SYNC-001` | **S** | `910B`, `Atlas-A2`, `Atlas-A3`<br>CANN `8.0+ / 9.0+` | Atlas A2/A3 分离架构 Mix 融合算子（1 AIC 配对 2 AIV），循环调用 Matmul 高阶 API Iterate 进行多轮分块计算 | **Mix 融合核默认误用同步 Iterate<true>() 引发每次迭代核间阻塞**：默认首选异步 mm.template Iterate<false>()（仅首次迭代发送核间同步消息），配合双块环形 Workspace + CrossCoreSetFlag/CrossCoreWaitFlag 及 GetSubBlockIdx() 均分两个 AIV；仅在严格防地址踩踏且实测必需时回退 <true> | 反例：同步 Iterate<true>() 会在每一次迭代都在 AIC 与 AIV 间往返发送同步消息，导致 trace.json 出现高频锯齿状气泡、重叠因子长期停留在 ~50% 以下 | `Ascend/agent-skills` |
-| `KS-UB-001` | **S** | `910B`, `Atlas-A2`, `Atlas-A3`<br>CANN `8.0+ / 9.0+` | UB 可用空间紧张（192 KiB 需同时容纳输入/输出/FP32 Cast 临时 Tensor），启用 BUFFER_NUM=2 后单次 DataCopy 搬运字节数被砍半并跌至 < 2~4 KiB（远低于 16 KiB 饱和线），或核内纯 Compute Bound 已掩盖全部搬运 | **盲目开启 Double Buffer 导致单次 Tile 碎裂远低于 16 KiB**：禁止无条件默认开启 BUFFER_NUM=2；先按 UB 容量不等式核算双缓冲后单次 Tile 大小，优先用 TQueBind 省出一半 UB，并实测对比 BUFFER_NUM=1 与 2 的真机中位数耗时 | 反例：Tile 砍半过碎导致 DMA 发射次数翻倍，搬运带宽从峰值附近陡降，端到端耗时反慢于单缓冲大包搬运；仅在分块数 >= 2 且单包接近饱和线时双缓冲才有稳定正向收益 | `Ascend/agent-skills` |
-| `KS-VEC-002` | **S** | `910B`, `Atlas-A2`, `Atlas-A3`<br>CANN `8.0+ / 9.0+` | Softmax / LayerNorm / RMSNorm 等算子调用 Ascend C ReduceSum 或 ReduceMax 后，后续计算仍需继续读取原始输入 LocalTensor | **ReduceSum / ReduceMax 复用源 LocalTensor 未备份导致源数据覆写**：禁止假设归约指令保留源张量不变；若后续需要复用源 LocalTensor，归约前必须先用 Adds(backup, src, 0.0f, len) 拷贝备份，或将归约安排在源张量的最后一次使用之后 | 反例：部分归约指令在硬件执行过程中直接改写源 LocalTensor 内容，后续 Sub/Mul/Div 读到被破坏的数据导致整体精度 WA（误差分布呈系统性错乱） | `Ascend/agent-skills` |
-| `KS-API-001` | A | `910B`, `Atlas-A2`, `Atlas-A3`<br>CANN `8.0+ / 9.0+` | 在 Ascend C Kernel 中手写 GlobalTensor 切片偏移、普通 DataCopy 与非对齐 DataCopyPad 搬运代码时 | **混淆 GM 偏移（元素）、DataCopyParams（32B Block）与 DataCopyExtParams（Byte）单位**：严格区分三套单位：xGm[progress * tileLength] 使用元素个数；DataCopyParams.blockLen/srcStride 使用 32B Block 数；DataCopyExtParams.blockLen/srcStride 使用字节数（Byte）；Vector 计算 API 长度使用元素个数。非 32B 对齐尾块统一走 DataCopyPad | 反例：混用单位会导致周期性/条纹状精度错误、尾部元素截断或 GM/UB 越界（可用规律输入 torch.arange 与 mssanitizer --tool=memcheck 快速定界） | `Ascend/agent-skills` |
+| ID | 证据 / 权重 | 硬件 / CANN / 复核 | 适用条件 `c` | 策略/禁忌 `s` | 实测正反例证据 `e` |
+| :--- | :---: | :--- | :--- | :--- | :--- |
+| `KS-A5-1C1V-001` | `L1` / **S** | `Ascend-950`, `Atlas-A5`<br>CANN `9.2+` · `2026-09` | Ascend 950（Atlas A5），DSA/FlashMLA 类稀疏注意力或 FP8/FP4 KV Cache 解码（h_q=64, d=512），试图只配 1 个 AIV（1C1V）留出另一个 AIV 跑通信 | **Ascend 950 稀疏 Attention / 量化解码严禁强用 1C1V 省核**：使用 1C2V（每 AIC 配对 2 个 AIV）分摊 MTE2 发射、反量化、FixPipe 搬出与 Softmax 开销 | 反例（三重瓶颈）：① 单个 AIV 最多 16 个在途 MTE2 请求（gather2 下仅能搬 32 token）；② Decoding 反量化跟不上 Cube 吞吐；③ 1C1V 下 FixPipe 128 B/cyc/core 要求 B_TOPK > 73.14（实际需 96~128 撑爆 UB）；切回 1C2V 后 Prefill 达 410 TFLOPS (95%)、Decoding 达 360 TFLOPS (83%) |
+| `KS-A5-ACCUM-001` | `L1` / **S** | `Ascend-950`, `Atlas-A5`<br>CANN `9.2+` · `2026-09` | Online Softmax 触发 rescale-O 时，L0C 不支持原地乘标量，试图将 accumulator 拉回 UB 缩放后再通过乘单位阵放回 L0C | **Ascend 950 FlashAttention 严禁把 Rescale Accumulator 常驻 L0C 并回乘单位阵**：将 FP32 out_accum 维护在 Vector Core（UB）上，仅在未触发 skip-scale（RESCALE_THRES=6）时将 L0C 部分和搬出并累加至 Vector Core | 反例：把 64×512 矩阵从 UB 放回 L0C 至少需做 64×64×512 FP32 MMAD；为保精度关闭 HF32 时 Cube 仅 256 FMA/cyc/core，单次耗时高达 8192 周期，性能不可接受 |
+| `KS-A5-BIU-001` | `L1` / **S** | `Ascend-950`, `Atlas-A5`<br>CANN `9.2+` · `2026-09` | Ascend 950 上按 indices 稀疏读取 `[s_kv, d_qk]` ND 格式 KV token 到 L1 做 NZ Cube 计算，试图用带 stride 的 GM->L1 直接完成 ND2NZ | **Ascend 950 稀疏 KV 严禁直接从 GM 搬向 L1 并期望随路合并**：改为先将 KV token 经 MTE2 从 GM 拷贝至 UB，使用 SIMD VF（asc_loadalign_postupdate + vsstb + +1 行 padding 防 Bank 冲突）完成 ND2NZ，再经 MTE3 搬入 L1 | 反例：实测 AI Core 内 BIU 仅在源和目的都连续时触发访存合并；“源连续、目的带 B_TOPK*32B stride 不连续”无法合并，导致 L2 带宽利用率极低并成为整体瓶颈 |
+| `KS-COMP-001` | `L1` / **S** | `910B`, `Atlas-A2`<br>CANN `9.1.0` · `2026-12` | CANN 9.1.0，Ascend 910B / Atlas A2，使用 BiSheng 编译器编译设备端 Ascend C Kernel，试图通过给冷路径函数加 __attribute__((noinline)) 减小 .o 体积或内联膨胀 | **CANN 9.1.0 设备端冷路径严禁加 __attribute__((noinline))**：严禁在设备端冷路径函数上添加 __attribute__((noinline))；若需控制 .o 体积，改为精简模板槽位、合并重复逻辑或拆分 TilingKey 分派 | 反例：v37/v38 在设备端冷路径添加 __attribute__((noinline)) 后触发 CANN 9.1.0 编译器 Bug，本地部分用例易漏检，导致线上判题 WA 0 分；移除后恢复正常（锁定于 CANN 9.1.0） |
+| `KS-PROF-001` | `L2` / **S** | `generic`<br>CANN `8.0+ / 9.0+` · `2026-12` | 使用 msprof / torch_npu.profiler 做优化前后对比或全链路热点排序时 | **Profiling 同名 OP Type 混叠统计与 WAIT_ANCHOR 假热点误归因**：优化前后对照组必须使用不同 OP Type 名称或独立采集进程目录；排序热点前先剔除 wait_ratio = Wait/(Total+Wait) > 0.95 且自身耗时 < 100 us 的等待锚点算子，并排查采集边界截断与未掩盖 AI_CPU 任务 | 反例：msprof 按 OP Type 聚合统计，同名 Kernel 会把优化前后数据混叠得出虚假加速/回退；将 WAIT_ANCHOR 小算子（wait_ratio > 0.95, < 100 us）误作主瓶颈会完全浪费调优轮次 |
+| `KS-SYNC-001` | `L3` / **S** | `910B`, `Atlas-A2`, `Atlas-A3`<br>CANN `8.0+ / 9.0+` · `2026-12` | Atlas A2/A3 分离架构 Mix 融合算子（1 AIC 配对 2 AIV），循环调用 Matmul 高阶 API Iterate 进行多轮分块计算 | **Mix 融合核默认误用同步 Iterate<true>() 引发每次迭代核间阻塞**：默认首选异步 mm.template Iterate<false>()（仅首次迭代发核间同步），配合双块环形 Workspace + CrossCoreSetFlag/CrossCoreWaitFlag 及 GetSubBlockIdx() 均分两个 AIV；仅在防地址踩踏且实测必需时回退 <true> | 反例：同步 Iterate<true>() 每次迭代都在 AIC 与 AIV 间往返发同步消息，导致 trace.json 出现高频锯齿状气泡、重叠因子显著偏低 |
+| `KS-UB-001` | `L3` / **S** | `910B`, `Atlas-A2`, `Atlas-A3`<br>CANN `8.0+ / 9.0+` · `2026-12` | UB 可用空间紧张（192 KiB 需同时容纳输入/输出/FP32 Cast 临时 Tensor），启用 BUFFER_NUM=2 后单次 DataCopy 搬运字节数被砍半并跌至远低于 16 KiB 饱和线 | **盲目开启 Double Buffer 导致单次 Tile 碎裂远低于 16 KiB**：禁止无条件默认开启 BUFFER_NUM=2；先核算双缓冲后单次 Tile 大小，优先用 TQueBind 省出一半 UB，并实测对比 BUFFER_NUM=1 与 2 的真机中位数耗时 | 反例：Tile 砍半过碎导致 DMA 发射次数翻倍，搬运带宽大幅掉坡，端到端耗时反慢于单缓冲大包搬运；仅在分块数 >= 2 且单包接近饱和线时双缓冲才有稳定正向收益 |
+| `KS-VEC-002` | `L3` / **S** | `910B`, `Atlas-A2`, `Atlas-A3`<br>CANN `8.0+ / 9.0+` · `2026-12` | Softmax / LayerNorm / RMSNorm 等算子调用 Ascend C ReduceSum 或 ReduceMax 后，后续计算仍需继续读取原始输入 LocalTensor | **ReduceSum / ReduceMax 复用源 LocalTensor 未备份导致源数据覆写**：若后续需要复用源 LocalTensor，归约前必须先用 Adds(backup, src, 0.0f, len) 拷贝备份，或将归约安排在源张量的最后一次使用之后 | 反例：部分归约指令在执行过程中直接改写源 LocalTensor 内容，后续 Sub/Mul/Div 读到被破坏的数据导致系统性精度 WA |
+| `KS-API-001` | `L3` / A | `910B`, `Atlas-A2`, `Atlas-A3`<br>CANN `8.0+ / 9.0+` · `2026-12` | 手写 GlobalTensor 切片偏移、普通 DataCopy 与非对齐 DataCopyPad 搬运代码时 | **混淆 GM 偏移（元素）、DataCopyParams（32B Block）与 DataCopyExtParams（Byte）单位**：严格区分三套单位：xGm[offset] 与 Vector API 长度使用元素个数；DataCopyParams 使用 32B Block 数；DataCopyExtParams 使用 Byte；非 32B 对齐尾块统一走 DataCopyPad | 反例：混用单位会导致周期性/条纹状精度错误、尾部截断或 GM/UB 越界（可用 torch.arange 与 mssanitizer --tool=memcheck 快速定界） |
 
 ### 正向实证经验（`VERIFIED` — 附带量化收益与机理）
 
-| ID | 权重 | 硬件 / CANN | 适用条件 `c` | 策略/禁忌 `s` | 实测正反例证据 `e` | 来源 |
-| :--- | :---: | :--- | :--- | :--- | :--- | :--- |
-| `KS-CUBE-001` | **S** | `910B`, `Atlas-A2`, `Atlas-A3`<br>CANN `8.0+ / 9.0+` | 分离架构 Atlas A2/A3 上的 Matmul / C = A*B + D 累加、Bias 融合或量化随路写出场景 | **Matmul enAtomic=1 输出随路原子累加及 BT/FP Buffer + FixPipe 直融**：输出需与 GM 原矩阵相加时启用 enAtomic=1（mm.IterateAll(gm_d, 1) 或 mm.GetTensorC(gm_d, 1)）；Bias 经 L1->BT Buffer（QuePosition::C2）直接喂入 Mmad；量化/Cast/ReLU 经 FP Buffer（QuePosition::C2PIPE2GM）+ FixPipe 随路融合，避免回写 GM 再搬进 UB | 正例：官方实测 64×256×256 矩阵乘启用 enAtomic=1 后执行 cycle 降低 12.4%，并彻底消除一次额外 GM->UB->GM 读改写放大 | `Ascend/agent-skills` |
-| `KS-DMA-001` | **S** | `910B`, `Atlas-A2`, `Atlas-A3`<br>CANN `8.0+ / 9.0+` | Memory-Bound 算子（mte2_ratio / mte3_ratio 偏高），存在循环内逐行小包 DataCopy 或核间切分边界仅 32B 对齐 | **512B GM 突发对齐 + 单次 DataCopy >= 16 KiB 饱和线**：将核间切分起始地址与行步长尽量按 512B 对齐；合并循环内碎搬为 2D DataCopy 或更大 Tile，保证单次搬运量尽量 >= 16 KiB（目标占用扣除双缓冲与 TBuf 后的 70%~90% 可用 UB）；尾块非对齐使用 DataCopyPad | 正例：官方实测 512B 对齐相对 32B 对齐最高挽回 30% HBM 带宽；单次 DataCopy >= 16 KiB 时 UB<->HBM 双向均可逼近峰值带宽，显著低于 16 KiB 带宽大幅掉坡 | `Ascend/agent-skills` |
-| `KS-ICACHE-001` | **S** | `910B`, `Atlas-A2`, `Atlas-A3`<br>CANN `9.0+` | Ascend C Kernel 编译产物（单个核函数 .o / 指令段）膨胀接近或超过 32 KiB，尤其是多分支、多循环展开或重模板特化的核函数 | **将核函数 .o 体积压入 32 KiB L1 I-Cache 以内**：把 .o 体积作为每次改动的硬门禁指标，通过裁剪冗余分支、精简模板实例化、消除重复内联与拆分过重路径，将设备端 .o 严格压在 32 KiB L1 I-Cache 容量以内（禁止在 CANN 9.1.0 使用 __attribute__((noinline))） | 正例：v36 将关键核 .o 体积压到 22.2 KiB / 26.3 KiB（< 32 KiB）后，指令缓存抖动显著缓解，实测提速效果立竿见影 | `field-tuning` |
-| `KS-SCALAR-001` | **S** | `910B`, `Atlas-A2`, `Atlas-A3`<br>CANN `8.0+ / 9.0+` | msprof op 显示 scalar_ratio 偏高，或 Kernel 类内部直接将 AscendC::TPipe pipe; 声明为成员变量 | **TPipe 严禁作为 Kernel 类成员，改由外层 __global__ 传入 TPipe***：在最外层 __global__ 核入口处定义 TPipe pipe;，仅通过 TPipe* pipeIn 指针参数注入 KernelOp::Init(..., TPipe* pipeIn)（严禁在循环内构造 TPipe） | 正例：官方实测 scalar_time 降低 17%；机理在于 TPipe 作为类成员会触发全局指针别名假设，迫使编译器放弃对类内所有 Scalar 成员变量的常量折叠与传播优化 | `Ascend/agent-skills` |
-| `KS-TPL-001` | **S** | `910B`, `Atlas-A2`, `Atlas-A3`<br>CANN `8.0+ / 9.0+` | Kernel 采用过多编译期模板槽位（如按 dtype / mode / align 笛卡尔积展开 7 个以上 slot），导致二进制膨胀、编译慢、分发分支重 | **缩减模板实例化槽位（7-slot → 4-slot / 2-slot）**：合并低差异或低频模板槽位，收敛至 4-slot 或 2-slot 主干路径，仅对实测性能与收益差异显著的热路径保留独立特化 | 正例：从 7-slot 精简为 4-slot / 2-slot 后，明显降低设备端二进制体积膨胀与调度分派开销，并更易于满足 32 KiB L1 I-Cache 约束 | `field-tuning` |
-| `KS-VEC-001` | **S** | `910B`, `Atlas-A2`, `Atlas-A3`<br>CANN `8.0+ / 9.0+` | 需要把 UB 内一段连续向量 Buffer 归约为单个标量（如 Softmax / LayerNorm / RMSNorm 行归约）且 vec_ratio 占主导 | **连续 Buffer 归约最优指令组合：1×BlockReduceSum + 1×WholeReduceSum**：优先采用 1×BlockReduceSum + 1×WholeReduceSum 两步归约组合，替代多层或重复 WholeReduceSum；同时配合 SetMaskCount 消除非整拍手动头尾控制开销 | 正例：官方实测归约指令组合耗时排序为 1×BlockReduceSum + 1×WholeReduceSum（最快） > 3×BlockReduceSum > 2×WholeReduceSum（单条 WholeReduceSum 相对偏慢） | `Ascend/agent-skills` |
-| `KS-DMA-002` | A | `910B`, `Atlas-A2`, `Atlas-A3`<br>CANN `8.0+ / 9.0+` | 纯搬运、Transpose 变体或原地可覆盖的逐元素算子，且输入输出 Queue 均在 UB 导致空间紧张 | **TQueBind 绑定 VECIN/VECOUT 实现 UB 原地复用**：使用 TQueBind<QuePosition::VECIN, QuePosition::VECOUT, BUFFER_NUM> 绑定输入输出队列，直接复用同一块 UB 空间完成计算与写出 | 正例：直接省出一半队列 UB 空间以放大单次 DMA Tile（更容易跨过 16 KiB 饱和线），同时消除多余的 LocalTensor->LocalTensor 搬移（aiv_vec_time 降至近 0） | `Ascend/agent-skills` |
-| `KS-DMA-003` | A | `910B`, `Atlas-A2`, `Atlas-A3`<br>CANN `8.0+ / 9.0+` | 静态确认输出张量与 Workspace 的每个元素都会被 Kernel 完整覆写（无未写入空洞、不依赖预先清零做 AtomicAdd 初值） | **全覆写输出算子移除多余 InitOutput / 全局 aclrtMemset**：删除多余的 Host 侧 aclrtMemset 与 Kernel/算子框架默认的 InitOutput 全局清零步骤 | 正例：对 Memory-Bound 大输出算子直接省去 1 次完整 HBM 写流量与额外启动开销，在中小 Shape 下也能显著降低固定底噪 | `Ascend/agent-skills` |
-| `KS-L2-001` | A | `910B`, `Atlas-A2`, `Atlas-A3`<br>CANN `8.0+ / 9.0+` | 输入总量 + 输出总量 > 目标芯片 L2Cache 容量（Atlas A2/A3 约 192 MB），或核间尾块不均度 Imbalance Ratio > 10% | **数据量超 192 MB 时按 L2 分 Pass 切分并跨 Pass 轮换尾块核分配**：外层按 L2Cache 大小切分多 Pass，让所有核协同消费同一片 L2 驻留数据；多 Pass 尾块采用轮换分配（如 Pass 1 给核 1~5，Pass 2 给核 6~10），避免固定少数核每轮多算 | 正例：减少多核互相淘汰造成的 HBM 回落（L2 ~7 TB/s vs HBM ~1.6 TB/s），拉平全局核间耗时长尾 | `Ascend/agent-skills` |
-| `KS-VEC-003` | A | `910B`, `Atlas-A2`, `Atlas-A3`<br>CANN `8.0+ / 9.0+` | msprof op ResourceConflictRatio.csv 中 vec_bank_cflt_ratio 或 vec_bankgroup_cflt_ratio > 0.05（> 0.15 为严重） | **UB Bank / Bank Group 冲突超过 5% 时插入 +32B Padding**：检查跨行访存/转置/归约的 LocalTensor 行步长是否落入 512B（16×32B）冲突周期；在行尾插入 +32B Padding 或错开双操作数在 UB 中的起始地址偏移 | 正例：打破同周期 Bank 撞车后可有效降低 Vector 流水线停顿，需配合实测确认新增 Padding 不引发 UB 溢出或破坏 32B 对齐 | `Ascend/agent-skills` |
+| ID | 证据 / 权重 | 硬件 / CANN / 复核 | 适用条件 `c` | 策略/禁忌 `s` | 实测正反例证据 `e` |
+| :--- | :---: | :--- | :--- | :--- | :--- |
+| `KS-A5-MTE2-001` | `L1` / **S** | `Ascend-950`, `Atlas-A5`<br>CANN `9.2+` · `2026-09` | Ascend 950 稀疏注意力或低比特量化 KV Cache Decoding（MTE2 issue queue=16，Cube I-Cache=32K / Vector=16K / VF=8K） | **Ascend 950 稀疏 KV 读取使用 gather2 + data/scale 同 token 排布 + VLOOP 控 icache**：① MTE2 设 burst_count=2（gather2）一次搬 2 个 token（参数由 SIMD VF 计算）；② 将单 token 的量化 data 与 scale 相邻排布，避免每 token 两次 MTE2；③ SIMD VF 用硬件循环 VLOOP 而非 #pragma unroll，并融合 main/drain loop 控制 I-Cache | 正例：配合 skip-scale 与 1C2V 流水排布，DeepSeek-V4.1 典型工况 Prefill 达 410 TFLOPS（95% 理论上限）、Decoding 达 360 TFLOPS（83% 理论上限） |
+| `KS-ICACHE-001` | `L1` / **S** | `910B`, `Atlas-A2`, `Atlas-A3`<br>CANN `9.0+` · `2026-12` | Ascend C Kernel 编译产物（单个核函数 .o / 指令段）膨胀接近或超过 32 KiB，尤其是多分支、多循环展开或重模板特化的核函数 | **将核函数 .o 体积压入 32 KiB L1 I-Cache 以内**：把 .o 体积作为每次改动的硬门禁指标，通过裁剪冗余分支、精简模板实例化、消除重复内联与拆分过重路径，将设备端 .o 严格压在 32 KiB L1 I-Cache 容量以内（禁止在 CANN 9.1.0 使用 __attribute__((noinline))） | 正例：v36 将关键核 .o 体积压到 22.2 KiB / 26.3 KiB（< 32 KiB）后，指令缓存抖动显著缓解，实测提速效果立竿见影 |
+| `KS-TPL-001` | `L1` / **S** | `910B`, `Atlas-A2`, `Atlas-A3`<br>CANN `8.0+ / 9.0+` · `2026-12` | Kernel 采用过多编译期模板槽位（如按 dtype / mode / align 笛卡尔积展开 7 个以上 slot），导致二进制膨胀、编译慢、分发分支重 | **缩减模板实例化槽位（7-slot → 4-slot / 2-slot）**：合并低差异或低频模板槽位，收敛至 4-slot 或 2-slot 主干路径，仅对实测性能差异显著的热路径保留独立特化 | 正例：从 7-slot 精简为 4-slot / 2-slot 后，明显降低设备端二进制膨胀与调度分派开销，并更易于满足 32 KiB L1 I-Cache 约束 |
+| `KS-CUBE-001` | `L2` / **S** | `910B`, `Atlas-A2`, `Atlas-A3`<br>CANN `8.0+ / 9.0+` · `2026-12` | 分离架构 Atlas A2/A3 上的 Matmul / C = A*B + D 累加、Bias 融合或量化随路写出场景 | **Matmul enAtomic=1 输出随路原子累加及 BT/FP Buffer + FixPipe 直融**：输出需与 GM 原矩阵相加时启用 enAtomic=1（mm.IterateAll(gm_d, 1) 或 mm.GetTensorC(gm_d, 1)）；Bias 经 BT Buffer（C2）直喂 Mmad；量化/Cast/ReLU 经 FP Buffer（C2PIPE2GM）+ FixPipe 随路融合 | 正例：官方实测 64×256×256 矩阵乘启用 enAtomic=1 后执行 cycle 降低 12.4%，并消除一次 GM->UB->GM 读改写放大 |
+| `KS-DMA-001` | `L2` / **S** | `910B`, `Atlas-A2`, `Atlas-A3`<br>CANN `8.0+ / 9.0+` · `2026-12` | Memory-Bound 算子（mte2_ratio / mte3_ratio 偏高），存在循环内逐行小包 DataCopy 或核间切分边界仅 32B 对齐 | **512B GM 突发对齐 + 单次 DataCopy >= 16 KiB 饱和线**：核间切分起始地址与行步长尽量按 512B 对齐；合并循环内碎搬为 2D DataCopy 或更大 Tile，保证单次搬运量尽量 >= 16 KiB；尾块非对齐使用 DataCopyPad | 正例：官方实测 512B 对齐相对 32B 对齐最高挽回 30% HBM 带宽；单次 DataCopy >= 16 KiB 时 UB<->HBM 双向均可逼近峰值带宽 |
+| `KS-SCALAR-001` | `L2` / **S** | `910B`, `Atlas-A2`, `Atlas-A3`<br>CANN `8.0+ / 9.0+` · `2026-12` | msprof op 显示 scalar_ratio 偏高，或 Kernel 类内部直接将 AscendC::TPipe pipe; 声明为成员变量 | **TPipe 严禁作为 Kernel 类成员，改由外层 __global__ 传入 TPipe***：在最外层 __global__ 核入口处定义 TPipe pipe;，仅通过 TPipe* pipeIn 指针参数注入 KernelOp::Init(..., TPipe* pipeIn)（严禁在循环内构造 TPipe） | 正例：官方实测 scalar_time 降低 17%；机理在于 TPipe 作为类成员触发全局指针别名假设，迫使编译器放弃类内 Scalar 成员的常量折叠与传播优化 |
+| `KS-VEC-001` | `L2` / **S** | `910B`, `Atlas-A2`, `Atlas-A3`<br>CANN `8.0+ / 9.0+` · `2026-12` | 需要把 UB 内一段连续向量 Buffer 归约为单个标量（如 Softmax / LayerNorm / RMSNorm 行归约）且 vec_ratio 占主导 | **连续 Buffer 归约最优指令组合：1×BlockReduceSum + 1×WholeReduceSum**：优先采用 1×BlockReduceSum + 1×WholeReduceSum 两步归约组合，替代多层或重复 WholeReduceSum；同时配合 SetMaskCount 消除非整拍手动头尾控制开销 | 正例：官方实测归约指令组合耗时排序为 1×BlockReduceSum + 1×WholeReduceSum（最快） > 3×BlockReduceSum > 2×WholeReduceSum |
+| `KS-DMA-002` | `L3` / A | `910B`, `Atlas-A2`, `Atlas-A3`<br>CANN `8.0+ / 9.0+` · `2026-12` | 纯搬运、Transpose 变体或原地可覆盖的逐元素算子，且输入输出 Queue 均在 UB 导致空间紧张 | **TQueBind 绑定 VECIN/VECOUT 实现 UB 原地复用**：使用 TQueBind<QuePosition::VECIN, QuePosition::VECOUT, BUFFER_NUM> 绑定输入输出队列，直接复用同一块 UB 空间完成计算与写出 | 正例：直接省出一半队列 UB 空间以放大单次 DMA Tile（更容易跨过 16 KiB 饱和线），同时消除多余的 LocalTensor->LocalTensor 搬移 |
+| `KS-DMA-003` | `L3` / A | `910B`, `Atlas-A2`, `Atlas-A3`<br>CANN `8.0+ / 9.0+` · `2026-12` | 静态确认输出张量与 Workspace 的每个元素都会被 Kernel 完整覆写（不依赖预先清零做 AtomicAdd 初值） | **全覆写输出算子移除多余 InitOutput / 全局 aclrtMemset**：删除多余的 Host 侧 aclrtMemset 与 Kernel/算子框架默认的 InitOutput 全局清零步骤 | 正例：对 Memory-Bound 大输出算子直接省去 1 次完整 HBM 写流量与额外启动开销 |
+| `KS-L2-001` | `L3` / A | `910B`, `Atlas-A2`, `Atlas-A3`<br>CANN `8.0+ / 9.0+` · `2026-12` | 输入总量 + 输出总量 > 目标芯片 L2Cache 容量（Atlas A2/A3 约 192 MB），或核间尾块不均度 Imbalance Ratio > 10% | **数据量超 192 MB 时按 L2 分 Pass 切分并跨 Pass 轮换尾块核分配**：外层按 L2Cache 大小切分多 Pass，让所有核协同消费同一片 L2 驻留数据；多 Pass 尾块采用轮换分配避免固定少数核每轮多算 | 正例：减少多核互相淘汰造成的 HBM 回落（L2 ~7 TB/s vs HBM ~1.6 TB/s），拉平全局核间耗时长尾 |
+| `KS-VEC-003` | `L3` / A | `910B`, `Atlas-A2`, `Atlas-A3`<br>CANN `8.0+ / 9.0+` · `2026-12` | msprof op ResourceConflictRatio.csv 中 vec_bank_cflt_ratio 或 vec_bankgroup_cflt_ratio > 0.05（> 0.15 为严重） | **UB Bank / Bank Group 冲突超过 5% 时插入 +32B Padding**：检查跨行访存/转置/归约的 LocalTensor 行步长是否落入 512B（16×32B）冲突周期；在行尾插入 +32B Padding 或错开双操作数 UB 起始偏移 | 正例：打破同周期 Bank 撞车后可降低 Vector 流水线停顿，需配合实测确认新增 Padding 不引发 UB 溢出 |
 
 
 ---
@@ -109,7 +156,7 @@
 | **S** | [deepseek-ai/DeepGEMM-Ascend（昇腾 Ascend 950 / A5 极致矩阵乘库）](https://github.com/deepseek-ai/DeepGEMM-Ascend) | `repo` | `Ascend-950`, `Atlas-A5` | `gemm`, `ascend-c`, `optimization`, `fp8`, `fp4` | [CANN 9.3+] DeepSeek 开源的昇腾 Ascend 950（Atlas A5）极致矩阵乘库，支持 BF16/FP8/FP4 GEMM、MQA logits 与 MegaMoE，采用稀疏数据加载与协程流水线（硬隔离：不可直接照搬至 910B/A2）。 |
 | **S** | [deepseek-ai/DeepEP-Ascend（昇腾 Ascend 950 / A5 MoE EP 通信库）](https://github.com/deepseek-ai/DeepEP-Ascend) | `repo` | `Ascend-950`, `Atlas-A5` | `moe`, `comm-overlap`, `hccl`, `fp8` | [CANN 9.2+] DeepSeek 面向华为 Ascend 950（Atlas A5）的高性能 MoE EP 通信库，API 对齐 DeepEP，基于 Ascend C + HCOMM/UBMEM/URMA 实现 FP8 dispatch 与延迟 epilogue（硬隔离：仅验证于 Ascend 950，不可照搬至 910B/A2）。 |
 | **S** | [deepseek-ai/FlashMLA（MLA / 稀疏 Attention 融合内核库，原生支持昇腾 950）](https://github.com/deepseek-ai/FlashMLA) | `repo` | `Ascend-950`, `Atlas-A5`, `nvidia-gpu` | `mla`, `attention`, `sparse-attention`, `fusion` | [CANN 9.2+] DeepSeek 高性能 Attention/MLA 内核库，已原生支持华为昇腾 Ascend 950（Atlas A5）稀疏 Prefill/Decode 与 fused norm+RoPE+attention+RoPE+cast 融合核（Prefill 425 TFlops / 98.5% 峰值，Decode 372 TFlops / 86.1% 峰值）；注意 main 分支仅面向 Ascend 950 与 Blackwell，不适用于 910B/A2/A3。 |
-| **S** | [triton-lang/triton-ascend（官方 Triton-Ascend 上游主仓）](https://github.com/triton-lang/triton-ascend) | `repo` | `910B`, `Atlas-A2`, `Atlas-A3` | `triton`, `dsl`, `compiler` | 原 Ascend/triton-ascend 已迁入 Triton 上游官方组织并持续活跃更新，将 Python Triton Block 模型编译降维至昇腾 NPU；官方文档：https://triton-ascend.readthedocs.io/en/latest/ |
+| **S** | [triton-lang/triton-ascend（官方 Triton-Ascend 上游主仓）](https://github.com/triton-lang/triton-ascend) | `repo` | `910B`, `Atlas-A2`, `Atlas-A3` | `triton`, `dsl`, `compiler` | 原 Ascend/triton-ascend 已迁入 Triton 上游官方组织并持续活跃更新，将 Python Triton Block 模型编译降维至昇腾 NPU；官方文档：https://triton-ascend.readthedocs.io/en/latest/（样例教程可参考 Ascend/triton-ascend-ops） |
 | **S** | [tile-ai/tilelang-ascend（TileLang 昇腾后端集成层）](https://github.com/tile-ai/tilelang-ascend) | `repo` | `910B`, `Atlas-A2` | `tilelang`, `dsl`, `gemm`, `attention` | 将 TileLang 原语映射至昇腾 Cube/Vector 单元与片上缓存流水线，覆盖 GEMM、Vector 与 FlashAttention；主仓：https://github.com/tile-ai/tilelang ｜ 文档：https://tilelang.com/ |
 | A | [flagos-ai/FlagGems（跨硬件 Triton 大模型算子库，原生适配昇腾）](https://github.com/flagos-ai/FlagGems) | `repo` | `910B`, `Atlas-A2`, `Atlas-A3`, `cross-platform` | `triton`, `ops`, `llm`, `quantization` | 基于 Triton 实现的高性能大模型通用算子库（原 FlagOpen/FlagGems），通过多级算子路由原生适配昇腾，覆盖 Gated RMSNorm、RoPE、MoE 路由与量化原语。 |
 | A | [cann/ops-math（CANN 官方基础数学与归约算子库）](https://gitcode.com/cann/ops-math) | `repo` | `Atlas-A2`, `Atlas-A3`, `Atlas-A5` | `math`, `reduction`, `ascend-c` | CANN 开源基础数学、归约、类型转换与形状变换核心算子库，补齐 ops-transformer 与 ops-nn 之外的官方基础算子参考。 |
@@ -117,9 +164,6 @@
 | A | [deepseek-ai/DeepSelect（DSA TopK 筛选与采样内核参考）](https://github.com/deepseek-ai/DeepSelect) | `repo` | `cross-platform`, `methodology-ref` | `sparse-attention`, `topk`, `sampling` | DeepSeek Sparse Attention（DSA）TopK 索引筛选与采样内核参考实现。 |
 | A | [NVIDIA/cutlass（CUTLASS 与 CuTe DSL 底层模板标杆）](https://github.com/NVIDIA/cutlass) | `repo` | `nvidia-gpu`, `methodology-ref` | `gemm`, `dsl`, `cute`, `benchmark` | 高性能线性代数模板库及 Python 嵌入式 CuTe DSL 行业标杆，理解现代 Tile/Layout 抽象与昇腾 CATLASS 设计理念的必读参照。 |
 | A | [deepseek-ai/DeepEP（MoE Expert Parallelism 通算协同标杆，NVIDIA 版）](https://github.com/deepseek-ai/DeepEP) | `repo` | `nvidia-gpu`, `methodology-ref` | `moe`, `comm-overlap`, `benchmark` | NVIDIA 版 MoE 专家并行低延迟/高吞吐通信库标杆（仅作算法参照；Ascend 950 原生实现见上方 deepseek-ai/DeepEP-Ascend）。 |
-| A | [Ascend/pytorch（TorchNPU 昇腾 PyTorch 适配主仓）](https://github.com/Ascend/pytorch) | `repo` | `910B`, `Atlas-A2`, `Atlas-A3`, `Atlas-A5` | `pytorch`, `torch-npu`, `integration` | 昇腾 PyTorch 官方适配插件主仓，自定义 Ascend C/Triton 算子接入 PyTorch 运行时、图编译与流管理参考。 |
-| A | [Ascend/op-plugin（TorchNPU 官方算子注册与调度插件仓）](https://github.com/Ascend/op-plugin) | `repo` | `910B`, `Atlas-A2`, `Atlas-A3`, `Atlas-A5` | `pytorch`, `op-plugin`, `aclnn`, `ascend-c` | 查看 PyTorch ATen 算子到 aclnn / Ascend C 算子的官方绑定、Shape 推导与分发实现范式。 |
-| A | [Ascend/triton-ascend-ops（官方 Triton-Ascend 算子样例与调优实践）](https://github.com/Ascend/triton-ascend-ops) | `repo` | `910B`, `Atlas-A2` | `triton`, `ops`, `samples` | 官方 Triton-Ascend 算子实现集合与最佳调优实践（含 UB 容量约束、对角线 Grid 调度与双缓冲示例）；官方教程目录：tutorial/ |
 | A | [flashinfer-ai/flashinfer（工业界 LLM Serving Attention 与采样核标杆）](https://github.com/flashinfer-ai/flashinfer) | `repo` | `nvidia-gpu`, `methodology-ref` | `attention`, `llm-serving`, `paged-attention`, `benchmark` | 大模型推理 Attention/Paged KV Cache/变长批处理与采样内核行业标杆，跨硬件借鉴推理调度与融合设计。 |
 
 

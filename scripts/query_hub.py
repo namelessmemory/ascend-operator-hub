@@ -27,11 +27,24 @@ SCRIPTS_DIR = Path(__file__).resolve().parent
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
-from build_readme import DATA_ORDER, EMPIRICAL_SKILLS_FILE, KIND_ORDER, TIER_ORDER, load_yaml_text  # noqa: E402
+from build_readme import (
+    DATA_ORDER,
+    EMPIRICAL_SKILLS_FILE,
+    GRADE_ORDER,
+    HARDWARE_BASELINES_FILE,
+    KIND_ORDER,
+    TIER_ORDER,
+    TUNING_TRACES_FILE,
+    load_yaml_text,
+)  # noqa: E402
 
 SOC_EQUIVALENTS: dict[str, set[str]] = {
-    "atlas-a2": {"atlas-a2", "910b"},
-    "910b": {"atlas-a2", "910b"},
+    "atlas-a2": {"atlas-a2", "910b", "910b1", "910b2", "910b3", "910b4"},
+    "910b": {"atlas-a2", "910b", "910b1", "910b2", "910b3", "910b4"},
+    "910b1": {"atlas-a2", "910b", "910b1"},
+    "910b2": {"atlas-a2", "910b", "910b2"},
+    "910b3": {"atlas-a2", "910b", "910b3"},
+    "910b4": {"atlas-a2", "910b", "910b4"},
     "atlas-a3": {"atlas-a3", "910c"},
     "910c": {"atlas-a3", "910c"},
     "atlas-a5": {"atlas-a5", "ascend-950"},
@@ -46,6 +59,45 @@ KNOWLEDGE_SOC_TERMS: dict[str, tuple[str, ...]] = {
     "atlas-a5": ("atlas-a5", "atlas a5", "ascend-950", "ascend 950", "950dt", "950pr", "950", "a5"),
     "ascend-950": ("atlas-a5", "atlas a5", "ascend-950", "ascend 950", "950dt", "950pr", "950", "a5"),
 }
+
+
+def load_hardware_baselines(repo_root: Path) -> list[dict[str, Any]]:
+    path = repo_root / "data" / HARDWARE_BASELINES_FILE
+    if not path.exists():
+        return []
+    doc = load_yaml_text(path.read_text(encoding="utf-8"), HARDWARE_BASELINES_FILE)
+    return list(doc.get("items", []))
+
+
+def load_tuning_traces(repo_root: Path) -> list[dict[str, Any]]:
+    path = repo_root / "data" / TUNING_TRACES_FILE
+    if not path.exists():
+        return []
+    doc = load_yaml_text(path.read_text(encoding="utf-8"), TUNING_TRACES_FILE)
+    return list(doc.get("items", []))
+
+
+def filter_generic_records(
+    records: list[dict[str, Any]],
+    *,
+    soc: str | None = None,
+    strict_soc: bool = False,
+    keyword: str | None = None,
+) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    soc_q = soc.lower() if soc else None
+    kw_q = keyword.lower() if keyword else None
+    if soc_q:
+        allowed_socs = {soc_q} if (strict_soc or soc_q not in SOC_EQUIVALENTS) else (SOC_EQUIVALENTS[soc_q] | {"generic"})
+    else:
+        allowed_socs = set()
+    for item in records:
+        if soc_q and not any(s.lower() in allowed_socs for s in item.get("soc", [])):
+            continue
+        if kw_q and kw_q not in json.dumps(item, ensure_ascii=False).lower():
+            continue
+        out.append(item)
+    return out
 
 
 def load_empirical_skills(repo_root: Path) -> list[dict[str, Any]]:
@@ -94,6 +146,7 @@ def filter_skills(
     cann: str | None = None,
     op_class: str | None = None,
     kind: str | None = None,
+    grade: str | None = None,
     tier: str | None = None,
     keyword: str | None = None,
 ) -> list[dict[str, Any]]:
@@ -101,6 +154,7 @@ def filter_skills(
     soc_q = soc.lower() if soc else None
     op_q = op_class.lower() if op_class else None
     kind_q = kind.lower() if kind else None
+    grade_q = grade.upper() if grade else None
     tier_q = tier.upper() if tier else None
     kw_q = keyword.lower() if keyword else None
 
@@ -123,6 +177,8 @@ def filter_skills(
                 continue
         if kind_q and str(item.get("kind", "")).lower() != kind_q:
             continue
+        if grade_q and str(item.get("evidence_grade", "")).upper() != grade_q:
+            continue
         if tier_q and str(item.get("tier", "")).upper() != tier_q:
             continue
         if kw_q:
@@ -141,7 +197,7 @@ def filter_skills(
                 continue
         out.append(item)
 
-    out.sort(key=lambda x: (KIND_ORDER.get(str(x.get("kind", "verified")), 9), TIER_ORDER.get(str(x.get("tier", "A")), 9), x.get("id", "")))
+    out.sort(key=lambda x: (KIND_ORDER.get(str(x.get("kind", "verified")), 9), GRADE_ORDER.get(str(x.get("evidence_grade", "L3")), 9), TIER_ORDER.get(str(x.get("tier", "A")), 9), x.get("id", "")))
     return out
 
 
@@ -378,10 +434,13 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Query Ascend Operator Hub structured YAML datasets and local knowledge docs.")
     parser.add_argument(
         "--scope",
-        choices=["links", "knowledge", "skills", "all"],
+        choices=["links", "knowledge", "skills", "hardware", "traces", "all"],
         default="links",
-        help="Search scope: 'links' (data/*.yaml, default), 'knowledge' (knowledge/*.md), 'skills' (data/empirical_skills.yaml), or 'all'.",
+        help="Search scope: 'links' (default), 'knowledge', 'skills', 'hardware', 'traces', or 'all'.",
     )
+    parser.add_argument("--hardware", action="store_true", help="Shorthand for --scope hardware.")
+    parser.add_argument("--traces", action="store_true", help="Shorthand for --scope traces.")
+    parser.add_argument("--grade", choices=["L1", "L2", "L3", "l1", "l2", "l3"], help="Skills mode: filter by evidence grade (L1/L2/L3).")
     parser.add_argument(
         "--skills",
         action="store_true",
@@ -415,7 +474,14 @@ def main() -> int:
     args = parser.parse_args()
 
     repo_root = SCRIPTS_DIR.parent
-    effective_scope = "skills" if args.skills else args.scope
+    if args.skills:
+        effective_scope = "skills"
+    elif args.hardware:
+        effective_scope = "hardware"
+    elif args.traces:
+        effective_scope = "traces"
+    else:
+        effective_scope = args.scope
 
     if effective_scope == "skills":
         s_matches = filter_skills(
@@ -425,6 +491,7 @@ def main() -> int:
             cann=args.cann,
             op_class=args.op_class,
             kind=args.kind,
+            grade=args.grade,
             tier=args.tier,
             keyword=args.keyword,
         )
@@ -432,6 +499,24 @@ def main() -> int:
             print(json.dumps(s_matches, ensure_ascii=False, indent=2))
             return 0
         _print_skills(s_matches)
+        return 0
+
+    if effective_scope == "hardware":
+        h_matches = filter_generic_records(load_hardware_baselines(repo_root), soc=args.soc, strict_soc=args.strict_soc, keyword=args.keyword)
+        if args.json:
+            print(json.dumps(h_matches, ensure_ascii=False, indent=2))
+            return 0
+        for h in h_matches:
+            print(f"[{h['sku']}] AIC={h['aic_cores']} AIV={h['aiv_cores']} UB={h['ub_kb_physical']}/{h['ub_kb_safe']}KiB L1={h['l1_kb']}KiB I-Cache={h['icache_kb']} HBM={h['hbm_bw_gbs_ref']} Launch={h['launch_empty_us_ref']}")
+        return 0
+
+    if effective_scope == "traces":
+        t_matches = filter_generic_records(load_tuning_traces(repo_root), soc=args.soc, strict_soc=args.strict_soc, keyword=args.keyword)
+        if args.json:
+            print(json.dumps(t_matches, ensure_ascii=False, indent=2))
+            return 0
+        for t in t_matches:
+            print(f"[{t['id']}] {t['title']} ({t['verified_at']}) -> {t['final_result']}")
         return 0
 
     if effective_scope == "links":
@@ -492,8 +577,10 @@ def main() -> int:
         tier=args.tier,
         keyword=args.keyword,
     )
+    h_matches = filter_generic_records(load_hardware_baselines(repo_root), soc=args.soc, strict_soc=args.strict_soc, keyword=args.keyword)
+    t_matches = filter_generic_records(load_tuning_traces(repo_root), soc=args.soc, strict_soc=args.strict_soc, keyword=args.keyword)
     if args.json:
-        print(json.dumps({"knowledge": k_matches, "skills": s_matches, "resources": r_matches}, ensure_ascii=False, indent=2))
+        print(json.dumps({"knowledge": k_matches, "skills": s_matches, "hardware": h_matches, "traces": t_matches, "resources": r_matches}, ensure_ascii=False, indent=2))
         return 0
     _print_knowledge(k_matches)
     _print_skills(s_matches)

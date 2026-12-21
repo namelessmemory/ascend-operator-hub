@@ -21,6 +21,8 @@ DATA_ORDER = [
     "deep_dives.yaml",
 ]
 EMPIRICAL_SKILLS_FILE = "empirical_skills.yaml"
+HARDWARE_BASELINES_FILE = "hardware_baselines.yaml"
+TUNING_TRACES_FILE = "tuning_traces.yaml"
 
 KNOWLEDGE_DOCS = [
     ("hardware_specs.md", "AIC/AIV 1:2 分离架构、910B 片上存储预算（192 KiB UB）、Ascend 950 / A5 架构差异与代际硬隔离矩阵"),
@@ -40,8 +42,12 @@ REQUIRED_SKILL_FIELDS = (
     "title",
     "kind",
     "tier",
+    "evidence_grade",
     "soc",
     "cann",
+    "cann_tested",
+    "reverify_on_upgrade",
+    "verified_at",
     "op_class",
     "condition",
     "strategy",
@@ -49,7 +55,39 @@ REQUIRED_SKILL_FIELDS = (
     "source",
     "added_at",
 )
+REQUIRED_HARDWARE_FIELDS = (
+    "sku",
+    "soc",
+    "arch",
+    "aic_cores",
+    "aiv_cores",
+    "ub_kb_physical",
+    "l1_kb",
+    "icache_kb",
+    "hbm_bw_gbs_ref",
+    "cube_fp16_tflops_ref",
+    "vec_fp16_tflops_ref",
+    "launch_empty_us_ref",
+    "dma_align_best",
+    "verified_at",
+    "source",
+)
+REQUIRED_TRACE_FIELDS = (
+    "id",
+    "title",
+    "soc",
+    "cann",
+    "operator",
+    "final_result",
+    "steps",
+    "key_lesson",
+    "verified_at",
+    "source",
+)
 ALLOWED_SKILL_KINDS = {"verified", "taboo"}
+ALLOWED_EVIDENCE_GRADES = {"L1", "L2", "L3"}
+ALLOWED_REVERIFY = {"minor", "major"}
+GRADE_ORDER = {"L1": 0, "L2": 1, "L3": 2}
 TIER_ORDER = {"S": 0, "A": 1}
 KIND_ORDER = {"taboo": 0, "verified": 1}
 
@@ -199,26 +237,104 @@ def validate_empirical_skills(doc: dict[str, Any], filename: str) -> None:
             raise ValueError(f"{filename}: item #{idx} has invalid kind {item['kind']!r}")
         if item["tier"] not in ALLOWED_TIERS:
             raise ValueError(f"{filename}: item #{idx} has invalid tier {item['tier']!r}")
-        for list_field in ("soc", "op_class"):
+        if item["evidence_grade"] not in ALLOWED_EVIDENCE_GRADES:
+            raise ValueError(f"{filename}: item #{idx} has invalid evidence_grade {item['evidence_grade']!r}")
+        if item["reverify_on_upgrade"] not in ALLOWED_REVERIFY:
+            raise ValueError(f"{filename}: item #{idx} has invalid reverify_on_upgrade {item['reverify_on_upgrade']!r}")
+        for list_field in ("soc", "op_class", "cann_tested"):
             if not isinstance(item[list_field], list) or not item[list_field]:
                 raise ValueError(f"{filename}: item #{idx} '{list_field}' must be a non-empty list")
-        for str_field in ("title", "cann", "condition", "strategy", "evidence", "source", "added_at"):
+        for str_field in ("title", "cann", "verified_at", "condition", "strategy", "evidence", "source", "added_at"):
             if not isinstance(item[str_field], str) or not item[str_field].strip():
                 raise ValueError(f"{filename}: item #{idx} '{str_field}' must be a non-empty string")
 
 
+def validate_hardware_baselines(doc: dict[str, Any], filename: str) -> None:
+    if not isinstance(doc.get("section"), str) or not doc["section"].strip():
+        raise ValueError(f"{filename}: missing non-empty 'section'")
+    items = doc.get("items")
+    if not isinstance(items, list) or not items:
+        raise ValueError(f"{filename}: 'items' must be a non-empty list")
+    seen_skus: set[str] = set()
+    for idx, item in enumerate(items, start=1):
+        for field in REQUIRED_HARDWARE_FIELDS:
+            if field not in item:
+                raise ValueError(f"{filename}: item #{idx} missing required field '{field}'")
+        sku = str(item["sku"]).strip()
+        if not sku or sku in seen_skus:
+            raise ValueError(f"{filename}: invalid or duplicate sku {sku!r}")
+        seen_skus.add(sku)
+        if not isinstance(item["soc"], list) or not item["soc"]:
+            raise ValueError(f"{filename}: item #{idx} 'soc' must be a non-empty list")
+
+
+def validate_tuning_traces(doc: dict[str, Any], filename: str) -> None:
+    if not isinstance(doc.get("section"), str) or not doc["section"].strip():
+        raise ValueError(f"{filename}: missing non-empty 'section'")
+    items = doc.get("items")
+    if not isinstance(items, list) or not items:
+        raise ValueError(f"{filename}: 'items' must be a non-empty list")
+    seen_ids: set[str] = set()
+    for idx, item in enumerate(items, start=1):
+        for field in REQUIRED_TRACE_FIELDS:
+            if field not in item:
+                raise ValueError(f"{filename}: item #{idx} missing required field '{field}'")
+        tid = str(item["id"]).strip()
+        if not tid or tid in seen_ids:
+            raise ValueError(f"{filename}: invalid or duplicate trace id {tid!r}")
+        seen_ids.add(tid)
+        for list_field in ("soc", "steps"):
+            if not isinstance(item[list_field], list) or not item[list_field]:
+                raise ValueError(f"{filename}: item #{idx} '{list_field}' must be a non-empty list")
+
+
 def _render_skill_table(items: list[dict[str, Any]]) -> list[str]:
     rows = [
-        "| ID | 权重 | 硬件 / CANN | 适用条件 `c` | 策略/禁忌 `s` | 实测正反例证据 `e` | 来源 |",
-        "| :--- | :---: | :--- | :--- | :--- | :--- | :--- |",
+        "| ID | 证据 / 权重 | 硬件 / CANN / 复核 | 适用条件 `c` | 策略/禁忌 `s` | 实测正反例证据 `e` |",
+        "| :--- | :---: | :--- | :--- | :--- | :--- |",
     ]
-    for it in sorted(items, key=lambda x: (TIER_ORDER[x["tier"]], x["id"])):
-        tier_cell = "**S**" if it["tier"] == "S" else "A"
-        env = ", ".join(f"`{s}`" for s in it["soc"]) + f"<br>CANN `{it['cann']}`"
+    for it in sorted(items, key=lambda x: (GRADE_ORDER[x["evidence_grade"]], TIER_ORDER[x["tier"]], x["id"])):
+        badge = f"`{it['evidence_grade']}` / {'**S**' if it['tier'] == 'S' else 'A'}"
+        env = ", ".join(f"`{s}`" for s in it["soc"]) + f"<br>CANN `{it['cann']}` · `{it['verified_at']}`"
         rows.append(
-            f"| `{it['id']}` | {tier_cell} | {env} | {_esc_md(it['condition'])} | "
-            f"**{_esc_md(it['title'])}**：{_esc_md(it['strategy'])} | {_esc_md(it['evidence'])} | `{_esc_md(it['source'])}` |"
+            f"| `{it['id']}` | {badge} | {env} | {_esc_md(it['condition'])} | "
+            f"**{_esc_md(it['title'])}**：{_esc_md(it['strategy'])} | {_esc_md(it['evidence'])} |"
         )
+    return rows
+
+
+def _render_hardware_table(items: list[dict[str, Any]]) -> list[str]:
+    rows = [
+        "| SKU | AIC / AIV | UB(物理/安全) / L1 | L1 I-Cache | HBM 参考 BW | Cube / Vec 峰值 | 空核底噪 | 复核 |",
+        "| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
+    ]
+    for it in items:
+        rows.append(
+            f"| `{it['sku']}` | {it['aic_cores']} / {it['aiv_cores']} | "
+            f"{it['ub_kb_physical']}/{it['ub_kb_safe']} KiB / {it['l1_kb']} KiB | "
+            f"{_esc_md(it['icache_kb'])} | {_esc_md(it['hbm_bw_gbs_ref'])} | "
+            f"{_esc_md(it['cube_fp16_tflops_ref'])} / {_esc_md(it['vec_fp16_tflops_ref'])} | "
+            f"{_esc_md(it['launch_empty_us_ref'])} | `{it['verified_at']}` |"
+        )
+    return rows
+
+
+def _render_traces(items: list[dict[str, Any]]) -> list[str]:
+    rows: list[str] = []
+    for it in items:
+        soc = ", ".join(f"`{s}`" for s in it["soc"])
+        rows.extend([
+            f"### `{it['id']}` — {it['title']}",
+            f"- **环境与算子**：{soc} ｜ CANN `{it['cann']}` ｜ `{it['operator']}` ｜ 复核 `{it['verified_at']}`",
+            f"- **最终结果**：{it['final_result']}",
+            "- **演进步骤**：",
+        ])
+        for step in it["steps"]:
+            rows.append(f"  - {step}")
+        rows.extend([
+            f"- **核心经验**：{it['key_lesson']}（来源：`{it['source']}`）",
+            "",
+        ])
     return rows
 
 
@@ -229,6 +345,8 @@ def _esc_md(text: str) -> str:
 def render_readme(
     sections: list[tuple[str, dict[str, Any]]],
     skills_doc: dict[str, Any] | None = None,
+    hw_doc: dict[str, Any] | None = None,
+    traces_doc: dict[str, Any] | None = None,
 ) -> str:
     all_items = [item for _, doc in sections for item in doc["items"]]
     total_items = len(all_items)
@@ -262,6 +380,8 @@ def render_readme(
         "  - 联合检索（JSON）：`python scripts/query_hub.py --scope all --soc Atlas-A5 --keyword \"DeepEP\" --json`",
         "  - 查版本绑定禁忌红线：`python scripts/query_hub.py --skills --soc Atlas-A2 --cann 9.1.0 --kind taboo --json`",
         "  - 查实战正向实证：`python scripts/query_hub.py --skills --keyword \"32 KiB\" --json`",
+        "  - 查 L1 硬实证 / 硬件基线 / 演进轨迹：`python scripts/query_hub.py --skills --grade L1 --json` ｜ `--hardware --soc 910B4` ｜ `--traces --soc Atlas-A5`",
+        "  - 防过时与完整性门禁：`python scripts/check_freshness.py --offline`（线上加 `--json` 同步检测 HTTP 与 GitHub 活跃度）",
         "",
         "## 收录原则与硬件隔离标签规范",
         "",
@@ -291,6 +411,30 @@ def render_readme(
         ac = sum(1 for x in items if x["tier"] == "A")
         lines.append(f"{nav_idx}. **{doc['section']}**（`{len(items)}` 条：S=`{sc}` / A=`{ac}`）— 数据源：[`data/{fname}`](data/{fname})")
         nav_idx += 1
+
+    if hw_doc:
+        lines.extend([
+            "",
+            "---",
+            "",
+            f"## {hw_doc['section']}",
+            "",
+            f"> {hw_doc['description']}（数据源：[`data/{HARDWARE_BASELINES_FILE}`](data/{HARDWARE_BASELINES_FILE})）",
+            "",
+        ])
+        lines.extend(_render_hardware_table(hw_doc["items"]))
+        lines.append("")
+
+    if traces_doc:
+        lines.extend([
+            "---",
+            "",
+            f"## {traces_doc['section']}",
+            "",
+            f"> {traces_doc['description']}（数据源：[`data/{TUNING_TRACES_FILE}`](data/{TUNING_TRACES_FILE})）",
+            "",
+        ])
+        lines.extend(_render_traces(traces_doc["items"]))
 
     if skills_doc:
         s_items = skills_doc["items"]
@@ -382,7 +526,19 @@ def build_from_dir(repo_root: Path) -> str:
     if skills_path.exists():
         skills_doc = load_yaml_text(skills_path.read_text(encoding="utf-8"), EMPIRICAL_SKILLS_FILE)
         validate_empirical_skills(skills_doc, EMPIRICAL_SKILLS_FILE)
-    return render_readme(sections, skills_doc)
+    hw_path = repo_root / "data" / HARDWARE_BASELINES_FILE
+    hw_doc: dict[str, Any] | None = None
+    if hw_path.exists():
+        hw_doc = load_yaml_text(hw_path.read_text(encoding="utf-8"), HARDWARE_BASELINES_FILE)
+        validate_hardware_baselines(hw_doc, HARDWARE_BASELINES_FILE)
+
+    tr_path = repo_root / "data" / TUNING_TRACES_FILE
+    tr_doc: dict[str, Any] | None = None
+    if tr_path.exists():
+        tr_doc = load_yaml_text(tr_path.read_text(encoding="utf-8"), TUNING_TRACES_FILE)
+        validate_tuning_traces(tr_doc, TUNING_TRACES_FILE)
+
+    return render_readme(sections, skills_doc, hw_doc, tr_doc)
 
 
 def main() -> int:

@@ -8,6 +8,7 @@ on:
       - "knowledge/**"
       - "scripts/build_readme.py"
       - "scripts/query_hub.py"
+      - "scripts/check_freshness.py"
       - "README.md"
   pull_request:
     paths:
@@ -15,6 +16,7 @@ on:
       - "knowledge/**"
       - "scripts/build_readme.py"
       - "scripts/query_hub.py"
+      - "scripts/check_freshness.py"
       - "README.md"
 
 jobs:
@@ -27,6 +29,8 @@ jobs:
           python-version: "3.12"
       - name: Validate YAML schemas, knowledge docs, and README sync
         run: python scripts/build_readme.py --check
+      - name: Validate empirical freshness and baselines
+        run: python scripts/check_freshness.py --offline
       - name: Smoke test query CLI
         run: |
           python scripts/query_hub.py --tier S --json > /dev/null

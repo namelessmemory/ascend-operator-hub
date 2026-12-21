@@ -1,0 +1,24 @@
+section: "实战调优轨迹库（多版本消融与正反例账本）"
+description: "记录真实算子从基线到逼近物理极限的逐步演进（单变量改动、.o/流水指标/算力变化与 KEEP/REVERT/TABOO 裁决），零编造数据。"
+items:
+  - id: "TRACE-FIELD-ICACHE-001"
+    title: "910B 实机模板槽位精简、L1 I-Cache 压制与 CANN 9.1.0 noinline 翻车轨迹"
+    soc: ["910B", "Atlas-A2"]
+    cann: "9.1.0"
+    operator: "Ascend C multi-variant kernel (field tuning)"
+    final_result: ".o 压入 22.2 KiB / 26.3 KiB（< 32 KiB L1 I-Cache）提速立竿见影；定位并拉黑 CANN 9.1.0 __attribute__((noinline)) WA 0 分 Bug"
+    steps: ["Step 1 [KEEP] 模板槽位 7-slot -> 4-slot / 2-slot：降低二进制膨胀与调度分派开销", "Step 2 [KEEP] v36 精简冗余分支与内联，将设备端 .o 压到 22.2 KiB / 26.3 KiB（< 32 KiB L1 I-Cache），实测效果立竿见影", "Step 3 [TABOO] v37/v38 试图对设备端冷路径加 __attribute__((noinline)) 进一步压体积 -> 触发 CANN 9.1.0 编译器 Bug，线上 WA 0 分，已移除并写入 KS-COMP-001"]
+    key_lesson: "控制设备端代码体积必须靠减法与缩模板槽位，严禁在 CANN 9.1.0 对冷路径加 __attribute__((noinline))。"
+    verified_at: "2026-12"
+    source: "field-tuning"
+
+  - id: "TRACE-A5-FLASHMLA-001"
+    title: "DeepSeek FlashMLA 昇腾 950 稀疏注意力前向/解码演进轨迹"
+    soc: ["Ascend-950", "Atlas-A5"]
+    cann: "9.2+"
+    operator: "DeepSeek Sparse Attention (DSA) Prefill & Decoding (h_q=64, d=512)"
+    final_result: "Prefill 达 410 TFLOPS（理论上限 95%），Decoding 达 360 TFLOPS（理论上限 83%）"
+    steps: ["Step 1 [KEEP] 算存比建模选 h_q=64（vs h_q=128 会占满 256 KB L0C 且 MMAD M=64 已打满 Cube）", "Step 2 [TABOO] 排除 L0C 原地 rescale 方案（搬出再乘单位阵需 64x64x512 FP32 MMAD，关 HF32 时耗时 8192 周期）-> 改将 FP32 accumulator 放 Vector Core", "Step 3 [TABOO] 排除 1C1V 方案（MTE2 issue queue=16 仅够 32 token、Dequant 受限、FixPipe 要求 B_TOPK > 73.14）-> 采用 1C2V", "Step 4 [TABOO] 排除稀疏 KV 直接 GM->L1（BIU 仅源目的均连续才合并，卡在 L2 带宽）-> 改走 GM->UB->SIMD VF ND2NZ->L1", "Step 5 [KEEP] 启用 skip-scale（RESCALE_THRES=6）、gather2（burst_count=2）、KV data/scale 同 token 相邻排布，以及 VLOOP + 融合 main/drain 循环控制 Cube 32K / Vector 16K / VF 8K icache"]
+    key_lesson: "硬件微架构硬约束（MTE2 队列深度、BIU 合并条件、8K/16K/32K I-Cache）必须在写流水前定量建模排除死路。"
+    verified_at: "2026-09"
+    source: "https://github.com/deepseek-ai/FlashMLA/blob/main/docs/20260930-ascend-prefill-deep-dive-zh.md"
