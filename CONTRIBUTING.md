@@ -71,3 +71,27 @@ python scripts/query_hub.py --scope all --soc Atlas-A5 --json
 **启用方法（任选其一）：**
 1. **GitHub 网页端**：点击仓库顶部 `Actions` → `set up a workflow yourself`，将模板内容复制到 `.github/workflows/`。
 2. **命令行**：执行 `gh auth refresh -s workflow` 授权 `workflow` 权限后，将文件移入 `.github/workflows/` 推送即可。
+
+---
+
+## 新增实战实证 Kernel Skill 三元组 `σ = (c, s, e)`
+
+凡是实机/线上验证过的**量化正向经验（`verified`）**或**翻车/编译器 Bug 禁忌红线（`taboo`）**，均录入 [`data/empirical_skills.yaml`](data/empirical_skills.yaml)（保持单行双引号与行内数组）：
+
+```yaml
+  - id: "KS-AREA-001"
+    title: "简短标题"
+    kind: "taboo"                 # 允许值: verified | taboo
+    tier: "S"                     # 允许值: S | A
+    soc: ["910B", "Atlas-A2"]
+    cann: "9.1.0"                 # 禁忌红线务必精确锁定版本号（如 "9.1.0"）
+    op_class: ["all"]             # 如 ["vector", "reduction"] 或 ["cube", "mix"]
+    condition: "适用条件 c（硬件、版本、触发场景、约束边界）"
+    strategy: "策略/禁忌 s（必须做什么或严禁做什么）"
+    evidence: "实测正反例证据 e（版本号、量化收益或 WA/死锁事故记录）"
+    source: "field-tuning"        # 如 field-tuning | Ascend/agent-skills
+    added_at: "2026-12"
+```
+
+- 录入后运行 `python scripts/build_readme.py` 与 `python scripts/build_readme.py --check` 校验 ID 唯一性、Schema 与 `README.md` 同步。
+- 阶段性无收益尝试（如本轮慢了 8%）**禁止**直接标为永久 `taboo`；编译器 Bug 必须精确绑定 `cann` 版本。

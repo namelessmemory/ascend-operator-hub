@@ -20,6 +20,7 @@ DATA_ORDER = [
     "papers.yaml",
     "deep_dives.yaml",
 ]
+EMPIRICAL_SKILLS_FILE = "empirical_skills.yaml"
 
 KNOWLEDGE_DOCS = [
     ("hardware_specs.md", "AIC/AIV 1:2 分离架构、910B 片上存储预算（192 KiB UB）、Ascend 950 / A5 架构差异与代际硬隔离矩阵"),
@@ -28,12 +29,29 @@ KNOWLEDGE_DOCS = [
     ("gemm_and_layout.md", "Cube 流水线分块、`FRACTAL_NZ` 布局、FixPipe 融合、L2 Swizzle 与 Grouped/MoE GEMM 模式"),
     ("attention_mla_fusion.md", "AIC/AIV 非对称流水、Online Softmax 与 skip-scale、1C2V vs 1C1V 权衡、MLA/DSA 稀疏访存与融合"),
     ("moe_comm_and_quant.md", "MoE EP 通算重叠（A2/A3 `MC2` vs A5 `HCOMM`/`UBMEM`/`URMA`）与低比特量化（`W4A16`/`FP8`/`HiF8`/`MXFP4`）"),
+    ("meta_skills.md", "实战调优元规则（Meta-Skills MS-01~MS-07）：.o < 32 KiB 门禁、连续 2 轮无增益切架构、每 3 版减法消融与版本绑定禁忌晋升"),
 ]
 
 REQUIRED_FIELDS = ("title", "url", "tier", "type", "topics", "soc", "tldr", "added_at")
 ALLOWED_TIERS = {"S", "A"}
 ALLOWED_TYPES = {"doc", "tool", "repo", "paper", "ppt", "video", "blog"}
+REQUIRED_SKILL_FIELDS = (
+    "id",
+    "title",
+    "kind",
+    "tier",
+    "soc",
+    "cann",
+    "op_class",
+    "condition",
+    "strategy",
+    "evidence",
+    "source",
+    "added_at",
+)
+ALLOWED_SKILL_KINDS = {"verified", "taboo"}
 TIER_ORDER = {"S": 0, "A": 1}
+KIND_ORDER = {"taboo": 0, "verified": 1}
 
 
 def _strip_inline_comment(text: str) -> str:
@@ -155,11 +173,63 @@ def validate_doc(doc: dict[str, Any], filename: str) -> None:
                 raise ValueError(f"{filename}: item #{idx} '{list_field}' must be a non-empty list")
 
 
+def validate_empirical_skills(doc: dict[str, Any], filename: str) -> None:
+    if not isinstance(doc.get("section"), str) or not doc["section"].strip():
+        raise ValueError(f"{filename}: missing non-empty 'section'")
+    if not isinstance(doc.get("description"), str):
+        raise ValueError(f"{filename}: missing 'description'")
+    items = doc.get("items")
+    if not isinstance(items, list):
+        raise ValueError(f"{filename}: 'items' must be a list")
+
+    seen_ids: set[str] = set()
+    for idx, item in enumerate(items, start=1):
+        if not isinstance(item, dict):
+            raise ValueError(f"{filename}: item #{idx} must be a mapping")
+        for field in REQUIRED_SKILL_FIELDS:
+            if field not in item:
+                raise ValueError(f"{filename}: item #{idx} missing required field '{field}'")
+        skill_id = str(item["id"]).strip()
+        if not skill_id:
+            raise ValueError(f"{filename}: item #{idx} has empty 'id'")
+        if skill_id in seen_ids:
+            raise ValueError(f"{filename}: duplicate empirical skill id {skill_id!r}")
+        seen_ids.add(skill_id)
+        if item["kind"] not in ALLOWED_SKILL_KINDS:
+            raise ValueError(f"{filename}: item #{idx} has invalid kind {item['kind']!r}")
+        if item["tier"] not in ALLOWED_TIERS:
+            raise ValueError(f"{filename}: item #{idx} has invalid tier {item['tier']!r}")
+        for list_field in ("soc", "op_class"):
+            if not isinstance(item[list_field], list) or not item[list_field]:
+                raise ValueError(f"{filename}: item #{idx} '{list_field}' must be a non-empty list")
+        for str_field in ("title", "cann", "condition", "strategy", "evidence", "source", "added_at"):
+            if not isinstance(item[str_field], str) or not item[str_field].strip():
+                raise ValueError(f"{filename}: item #{idx} '{str_field}' must be a non-empty string")
+
+
+def _render_skill_table(items: list[dict[str, Any]]) -> list[str]:
+    rows = [
+        "| ID | 权重 | 硬件 / CANN | 适用条件 `c` | 策略/禁忌 `s` | 实测正反例证据 `e` | 来源 |",
+        "| :--- | :---: | :--- | :--- | :--- | :--- | :--- |",
+    ]
+    for it in sorted(items, key=lambda x: (TIER_ORDER[x["tier"]], x["id"])):
+        tier_cell = "**S**" if it["tier"] == "S" else "A"
+        env = ", ".join(f"`{s}`" for s in it["soc"]) + f"<br>CANN `{it['cann']}`"
+        rows.append(
+            f"| `{it['id']}` | {tier_cell} | {env} | {_esc_md(it['condition'])} | "
+            f"**{_esc_md(it['title'])}**：{_esc_md(it['strategy'])} | {_esc_md(it['evidence'])} | `{_esc_md(it['source'])}` |"
+        )
+    return rows
+
+
 def _esc_md(text: str) -> str:
     return text.replace("|", "\\|").replace("\n", " ").strip()
 
 
-def render_readme(sections: list[tuple[str, dict[str, Any]]]) -> str:
+def render_readme(
+    sections: list[tuple[str, dict[str, Any]]],
+    skills_doc: dict[str, Any] | None = None,
+) -> str:
     all_items = [item for _, doc in sections for item in doc["items"]]
     total_items = len(all_items)
     tier_s = sum(1 for item in all_items if item["tier"] == "S")
@@ -170,7 +240,11 @@ def render_readme(sections: list[tuple[str, dict[str, Any]]]) -> str:
         "",
         "> **纯参考知识库 + 离线微架构与模式手册 + 硬件代际硬隔离**：本仓专为 AI Agent 与算子工程师**查阅参考**而构建，不预设全流程自动调优闭环或防作弊治理指令，也不存放大体积 PDF / PPT 二进制文件。",
         "",
-        f"当前共收录 **{total_items}** 条已核验外部链接（**Tier S 核心首选：{tier_s}** ｜ **Tier A 重要参考：{tier_a}**），覆盖 **{len(sections)}** 个专题，并配套 **{len(KNOWLEDGE_DOCS)}** 篇本地离线技术参考文档。新增/剔除准则与硬件隔离规范见 [CONTRIBUTING.md](CONTRIBUTING.md)。",
+        f"当前共收录 **{total_items}** 条已核验外部链接（**Tier S 核心首选：{tier_s}** ｜ **Tier A 重要参考：{tier_a}**），"
+        f"**{len(skills_doc['items']) if skills_doc else 0}** 条实战实证 **Kernel Skill 三元组 `σ=(c,s,e)`**（"
+        f"`TABOO`={sum(1 for x in (skills_doc['items'] if skills_doc else []) if x['kind']=='taboo')} ｜ "
+        f"`VERIFIED`={sum(1 for x in (skills_doc['items'] if skills_doc else []) if x['kind']=='verified')}），"
+        f"并配套 **{len(KNOWLEDGE_DOCS)}** 篇本地离线技术参考与 Meta-Skill 文档。新增/剔除准则与硬件隔离规范见 [CONTRIBUTING.md](CONTRIBUTING.md)。",
         "",
         "## 本地离线参考知识与检索入口",
         "",
@@ -186,6 +260,8 @@ def render_readme(sections: list[tuple[str, dict[str, Any]]]) -> str:
         "  - 查外部索引：`python scripts/query_hub.py --soc Atlas-A2 --topic mla --include-ref`",
         "  - 查本地离线手册：`python scripts/query_hub.py --scope knowledge --keyword \"skip-scale\"`",
         "  - 联合检索（JSON）：`python scripts/query_hub.py --scope all --soc Atlas-A5 --keyword \"DeepEP\" --json`",
+        "  - 查版本绑定禁忌红线：`python scripts/query_hub.py --skills --soc Atlas-A2 --cann 9.1.0 --kind taboo --json`",
+        "  - 查实战正向实证：`python scripts/query_hub.py --skills --keyword \"32 KiB\" --json`",
         "",
         "## 收录原则与硬件隔离标签规范",
         "",
@@ -201,11 +277,44 @@ def render_readme(sections: list[tuple[str, dict[str, Any]]]) -> str:
         "",
     ])
 
-    for idx, (fname, doc) in enumerate(sections, start=1):
+    nav_idx = 1
+    if skills_doc:
+        s_items = skills_doc["items"]
+        s_taboo = sum(1 for x in s_items if x["kind"] == "taboo")
+        s_ver = sum(1 for x in s_items if x["kind"] == "verified")
+        lines.append(f"{nav_idx}. **{skills_doc['section']}**（`{len(s_items)}` 条：`TABOO`=`{s_taboo}` / `VERIFIED`=`{s_ver}`）— 数据源：[`data/{EMPIRICAL_SKILLS_FILE}`](data/{EMPIRICAL_SKILLS_FILE})")
+        nav_idx += 1
+
+    for fname, doc in sections:
         items = doc["items"]
         sc = sum(1 for x in items if x["tier"] == "S")
         ac = sum(1 for x in items if x["tier"] == "A")
-        lines.append(f"{idx}. **{doc['section']}**（`{len(items)}` 条：S=`{sc}` / A=`{ac}`）— 数据源：[`data/{fname}`](data/{fname})")
+        lines.append(f"{nav_idx}. **{doc['section']}**（`{len(items)}` 条：S=`{sc}` / A=`{ac}`）— 数据源：[`data/{fname}`](data/{fname})")
+        nav_idx += 1
+
+    if skills_doc:
+        s_items = skills_doc["items"]
+        taboo_items = [x for x in s_items if x["kind"] == "taboo"]
+        verified_items = [x for x in s_items if x["kind"] == "verified"]
+        lines.extend([
+            "",
+            "---",
+            "",
+            f"## {skills_doc['section']}",
+            "",
+            f"> {skills_doc['description']}（数据源：[`data/{EMPIRICAL_SKILLS_FILE}`](data/{EMPIRICAL_SKILLS_FILE}) ｜ 元规则：[`knowledge/meta_skills.md`](knowledge/meta_skills.md)）",
+            "",
+            "### 禁忌红线（`TABOO` — 触发即 WA / 死锁 / 严重退化）",
+            "",
+        ])
+        lines.extend(_render_skill_table(taboo_items))
+        lines.extend([
+            "",
+            "### 正向实证经验（`VERIFIED` — 附带量化收益与机理）",
+            "",
+        ])
+        lines.extend(_render_skill_table(verified_items))
+        lines.append("")
 
     for fname, doc in sections:
         lines.extend([
@@ -268,7 +377,12 @@ def build_from_dir(repo_root: Path) -> str:
                 raise ValueError(f"{fname}: item #{idx} duplicates url {item['url']!r} already in {seen_urls[norm_url]}")
             seen_urls[norm_url] = f"{fname}:#{idx}"
         sections.append((fname, doc))
-    return render_readme(sections)
+    skills_path = repo_root / "data" / EMPIRICAL_SKILLS_FILE
+    skills_doc: dict[str, Any] | None = None
+    if skills_path.exists():
+        skills_doc = load_yaml_text(skills_path.read_text(encoding="utf-8"), EMPIRICAL_SKILLS_FILE)
+        validate_empirical_skills(skills_doc, EMPIRICAL_SKILLS_FILE)
+    return render_readme(sections, skills_doc)
 
 
 def main() -> int:

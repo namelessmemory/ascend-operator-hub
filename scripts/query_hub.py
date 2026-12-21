@@ -27,7 +27,7 @@ SCRIPTS_DIR = Path(__file__).resolve().parent
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
-from build_readme import DATA_ORDER, TIER_ORDER, load_yaml_text  # noqa: E402
+from build_readme import DATA_ORDER, EMPIRICAL_SKILLS_FILE, KIND_ORDER, TIER_ORDER, load_yaml_text  # noqa: E402
 
 SOC_EQUIVALENTS: dict[str, set[str]] = {
     "atlas-a2": {"atlas-a2", "910b"},
@@ -46,6 +46,118 @@ KNOWLEDGE_SOC_TERMS: dict[str, tuple[str, ...]] = {
     "atlas-a5": ("atlas-a5", "atlas a5", "ascend-950", "ascend 950", "950dt", "950pr", "950", "a5"),
     "ascend-950": ("atlas-a5", "atlas a5", "ascend-950", "ascend 950", "950dt", "950pr", "950", "a5"),
 }
+
+
+def load_empirical_skills(repo_root: Path) -> list[dict[str, Any]]:
+    path = repo_root / "data" / EMPIRICAL_SKILLS_FILE
+    if not path.exists():
+        return []
+    doc = load_yaml_text(path.read_text(encoding="utf-8"), EMPIRICAL_SKILLS_FILE)
+    section = doc.get("section", EMPIRICAL_SKILLS_FILE)
+    records: list[dict[str, Any]] = []
+    for item in doc.get("items", []):
+        rec = dict(item)
+        rec["section"] = section
+        rec["source_file"] = f"data/{EMPIRICAL_SKILLS_FILE}"
+        records.append(rec)
+    return records
+
+
+def _parse_ver_tuple(ver: str) -> tuple[int, int] | None:
+    m = re.match(r"^(\d+)(?:\.(\d+))?", ver.strip())
+    if not m:
+        return None
+    return (int(m.group(1)), int(m.group(2) or 0))
+
+
+def cann_matches(item_cann: str, query_cann: str) -> bool:
+    ic = item_cann.strip().lower()
+    qc = query_cann.strip().lower()
+    if ic == "generic" or qc == "generic":
+        return True
+    if qc in ic or ic in qc:
+        return True
+    q_ver = _parse_ver_tuple(qc)
+    if q_ver is not None:
+        for m in re.finditer(r"(\d+)(?:\.(\d+))?\+", ic):
+            base_ver = (int(m.group(1)), int(m.group(2) or 0))
+            if q_ver >= base_ver:
+                return True
+    return False
+
+
+def filter_skills(
+    records: list[dict[str, Any]],
+    *,
+    soc: str | None = None,
+    strict_soc: bool = False,
+    cann: str | None = None,
+    op_class: str | None = None,
+    kind: str | None = None,
+    tier: str | None = None,
+    keyword: str | None = None,
+) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    soc_q = soc.lower() if soc else None
+    op_q = op_class.lower() if op_class else None
+    kind_q = kind.lower() if kind else None
+    tier_q = tier.upper() if tier else None
+    kw_q = keyword.lower() if keyword else None
+
+    if soc_q:
+        if strict_soc or soc_q not in SOC_EQUIVALENTS:
+            allowed_socs = {soc_q}
+        else:
+            allowed_socs = SOC_EQUIVALENTS[soc_q] | {"generic"}
+    else:
+        allowed_socs = set()
+
+    for item in records:
+        if soc_q and not any(s.lower() in allowed_socs for s in item.get("soc", [])):
+            continue
+        if cann and not cann_matches(str(item.get("cann", "")), cann):
+            continue
+        if op_q:
+            classes = [c.lower() for c in item.get("op_class", [])]
+            if "all" not in classes and op_q not in classes:
+                continue
+        if kind_q and str(item.get("kind", "")).lower() != kind_q:
+            continue
+        if tier_q and str(item.get("tier", "")).upper() != tier_q:
+            continue
+        if kw_q:
+            haystack = " ".join([
+                str(item.get("id", "")),
+                str(item.get("title", "")),
+                str(item.get("condition", "")),
+                str(item.get("strategy", "")),
+                str(item.get("evidence", "")),
+                str(item.get("cann", "")),
+                str(item.get("source", "")),
+                " ".join(str(x) for x in item.get("op_class", [])),
+                " ".join(str(x) for x in item.get("soc", [])),
+            ]).lower()
+            if kw_q not in haystack:
+                continue
+        out.append(item)
+
+    out.sort(key=lambda x: (KIND_ORDER.get(str(x.get("kind", "verified")), 9), TIER_ORDER.get(str(x.get("tier", "A")), 9), x.get("id", "")))
+    return out
+
+
+def _print_skills(matches: list[dict[str, Any]]) -> None:
+    if not matches:
+        print("No matching empirical skills found.")
+        return
+    print(f"Found {len(matches)} empirical skill triple(s):\n")
+    for item in matches:
+        soc = ", ".join(item.get("soc", []))
+        ops = ", ".join(item.get("op_class", []))
+        print(f"[{item['tier']}] [{item['kind'].upper()}] {item['id']} — {item['title']}")
+        print(f"    Env:  {soc} | CANN {item['cann']} | op_class: {ops} | src: {item['source']}")
+        print(f"    (c)   {item['condition']}")
+        print(f"    (s)   {item['strategy']}")
+        print(f"    (e)   {item['evidence']}\n")
 
 
 def load_all_items(repo_root: Path) -> list[dict[str, Any]]:
@@ -266,10 +378,18 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Query Ascend Operator Hub structured YAML datasets and local knowledge docs.")
     parser.add_argument(
         "--scope",
-        choices=["links", "knowledge", "all"],
+        choices=["links", "knowledge", "skills", "all"],
         default="links",
-        help="Search scope: 'links' (data/*.yaml, default), 'knowledge' (knowledge/*.md), or 'all'.",
+        help="Search scope: 'links' (data/*.yaml, default), 'knowledge' (knowledge/*.md), 'skills' (data/empirical_skills.yaml), or 'all'.",
     )
+    parser.add_argument(
+        "--skills",
+        action="store_true",
+        help="Shorthand for --scope skills (query sigma=(c,s,e) empirical Kernel Skill triples).",
+    )
+    parser.add_argument("--kind", choices=["verified", "taboo", "VERIFIED", "TABOO"], help="Skills mode: filter by rule kind (verified or taboo).")
+    parser.add_argument("--cann", help="Skills mode: filter by CANN version (e.g. 9.1.0, supports exact, '+' major ranges, and generic).")
+    parser.add_argument("--op-class", dest="op_class", help="Skills mode: filter by operator class (matches op_class or 'all').")
     parser.add_argument(
         "--soc",
         help="Filter by SoC/scope tag (expands Atlas-A2<->910B, Atlas-A3<->910C, Atlas-A5<->Ascend-950 and includes 'generic' tools for Ascend SoCs).",
@@ -295,8 +415,26 @@ def main() -> int:
     args = parser.parse_args()
 
     repo_root = SCRIPTS_DIR.parent
+    effective_scope = "skills" if args.skills else args.scope
 
-    if args.scope == "links":
+    if effective_scope == "skills":
+        s_matches = filter_skills(
+            load_empirical_skills(repo_root),
+            soc=args.soc,
+            strict_soc=args.strict_soc,
+            cann=args.cann,
+            op_class=args.op_class,
+            kind=args.kind,
+            tier=args.tier,
+            keyword=args.keyword,
+        )
+        if args.json:
+            print(json.dumps(s_matches, ensure_ascii=False, indent=2))
+            return 0
+        _print_skills(s_matches)
+        return 0
+
+    if effective_scope == "links":
         matches = filter_items(
             load_all_items(repo_root),
             soc=args.soc,
@@ -313,7 +451,7 @@ def main() -> int:
         _print_resources(matches)
         return 0
 
-    if args.scope == "knowledge":
+    if effective_scope == "knowledge":
         k_matches = filter_knowledge(
             load_knowledge_sections(repo_root),
             soc=args.soc,
@@ -344,10 +482,21 @@ def main() -> int:
         item_type=args.item_type,
         keyword=args.keyword,
     )
+    s_matches = filter_skills(
+        load_empirical_skills(repo_root),
+        soc=args.soc,
+        strict_soc=args.strict_soc,
+        cann=args.cann,
+        op_class=args.op_class,
+        kind=args.kind,
+        tier=args.tier,
+        keyword=args.keyword,
+    )
     if args.json:
-        print(json.dumps({"knowledge": k_matches, "resources": r_matches}, ensure_ascii=False, indent=2))
+        print(json.dumps({"knowledge": k_matches, "skills": s_matches, "resources": r_matches}, ensure_ascii=False, indent=2))
         return 0
     _print_knowledge(k_matches)
+    _print_skills(s_matches)
     _print_resources(r_matches)
     return 0
 
