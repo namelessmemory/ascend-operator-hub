@@ -3,7 +3,9 @@
 
 Zero third-party dependencies (reuses loader and DATA_ORDER from build_readme.py).
 Designed for both humans and AI Agents looking up resources by SoC, topic, tier,
-type, or keyword.
+type, or keyword. Supports Ascend generation alias expansion (Atlas-A2 <-> 910B,
+Atlas-A3 <-> 910C, Atlas-A5 <-> Ascend-950) and includes `generic` tools by
+default when filtering by an Ascend SoC.
 """
 
 from __future__ import annotations
@@ -19,6 +21,15 @@ if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
 from build_readme import DATA_ORDER, TIER_ORDER, load_yaml_text  # noqa: E402
+
+SOC_EQUIVALENTS: dict[str, set[str]] = {
+    "atlas-a2": {"atlas-a2", "910b"},
+    "910b": {"atlas-a2", "910b"},
+    "atlas-a3": {"atlas-a3", "910c"},
+    "910c": {"atlas-a3", "910c"},
+    "atlas-a5": {"atlas-a5", "ascend-950"},
+    "ascend-950": {"atlas-a5", "ascend-950"},
+}
 
 
 def load_all_items(repo_root: Path) -> list[dict[str, Any]]:
@@ -39,6 +50,7 @@ def filter_items(
     records: list[dict[str, Any]],
     *,
     soc: str | None = None,
+    strict_soc: bool = False,
     topic: str | None = None,
     tier: str | None = None,
     item_type: str | None = None,
@@ -51,11 +63,25 @@ def filter_items(
     type_q = item_type.lower() if item_type else None
     kw_q = keyword.lower() if keyword else None
 
+    if soc_q:
+        if strict_soc or soc_q not in SOC_EQUIVALENTS:
+            allowed_socs = {soc_q}
+        else:
+            allowed_socs = SOC_EQUIVALENTS[soc_q] | {"generic"}
+    else:
+        allowed_socs = set()
+
     for item in records:
-        if soc_q and not any(s.lower() == soc_q for s in item.get("soc", [])):
+        if soc_q and not any(s.lower() in allowed_socs for s in item.get("soc", [])):
             continue
-        if topic_q and not any(t.lower() == topic_q for t in item.get("topics", [])):
-            continue
+        if topic_q:
+            topics = [t.lower() for t in item.get("topics", [])]
+            if len(topic_q) >= 4:
+                if not any(t == topic_q or topic_q in t for t in topics):
+                    continue
+            else:
+                if topic_q not in topics:
+                    continue
         if tier_q and str(item.get("tier", "")).upper() != tier_q:
             continue
         if type_q and str(item.get("type", "")).lower() != type_q:
@@ -78,8 +104,9 @@ def filter_items(
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Query Ascend Operator Hub structured YAML datasets.")
-    parser.add_argument("--soc", help="Filter by exact SoC/scope tag (e.g. 910B, Atlas-A2, Atlas-A3, Atlas-A5, Ascend-950, nvidia-gpu, methodology-ref, cross-platform).")
-    parser.add_argument("--topic", help="Filter by exact topic tag (e.g. mla, moe, triton, tilelang, pto-isa, msprof, quantization).")
+    parser.add_argument("--soc", help="Filter by SoC/scope tag (expands Atlas-A2<->910B, Atlas-A3<->910C, Atlas-A5<->Ascend-950 and includes 'generic' tools for Ascend SoCs).")
+    parser.add_argument("--strict-soc", action="store_true", help="Disable alias expansion and 'generic' inclusion; require exact SoC tag match.")
+    parser.add_argument("--topic", help="Filter by topic tag (exact match; substring match when length >= 4, e.g. 'quant' matches 'quantization').")
     parser.add_argument("--tier", choices=["S", "A", "s", "a"], help="Filter by tier weight (S or A).")
     parser.add_argument("--type", dest="item_type", help="Filter by resource type (doc, tool, repo, skill, paper, ppt, video, blog).")
     parser.add_argument("--keyword", "-k", help="Case-insensitive substring search across title, tldr, URL, topics, and soc.")
@@ -90,6 +117,7 @@ def main() -> int:
     matches = filter_items(
         load_all_items(repo_root),
         soc=args.soc,
+        strict_soc=args.strict_soc,
         topic=args.topic,
         tier=args.tier,
         item_type=args.item_type,

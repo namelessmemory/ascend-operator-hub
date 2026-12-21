@@ -14,7 +14,7 @@ items:
   - title: "Native Sparse Attention: Hardware-Aligned and Natively Trainable Sparse Attention"
     url: "https://arxiv.org/abs/2502.11089"
     archive_url: ""
-    tier: "S"
+    tier: "A"
     type: "paper"
     topics: ["attention", "sparse-attention", "hardware-aligned"]
     soc: ["cross-platform"]
@@ -44,7 +44,7 @@ items:
   - title: "KernelBench: Can LLMs Write Efficient GPU Kernels?"
     url: "https://arxiv.org/abs/2502.10517"
     archive_url: ""
-    tier: "S"
+    tier: "A"
     type: "paper"
     topics: ["llm-for-kernels", "benchmark"]
     soc: ["cross-platform"]
@@ -64,7 +64,7 @@ items:
   - title: "Kevin: Multi-Turn RL for Generating CUDA Kernels"
     url: "https://arxiv.org/abs/2507.11948"
     archive_url: ""
-    tier: "S"
+    tier: "A"
     type: "paper"
     topics: ["llm-for-kernels", "rl", "anti-hacking"]
     soc: ["cross-platform"]
@@ -94,7 +94,7 @@ items:
   - title: "CANN Bench: Benchmarking Agent Generated Kernels against Real NPU and Algorithmic Limits"
     url: "https://arxiv.org/abs/2607.20518"
     archive_url: ""
-    tier: "S"
+    tier: "A"
     type: "paper"
     topics: ["benchmark", "verification", "ascend-c"]
     soc: ["910B"]

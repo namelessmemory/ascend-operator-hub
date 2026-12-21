@@ -60,7 +60,7 @@ items:
     type: "repo"
     topics: ["llm-serving", "mla", "moe", "mc2", "quantization"]
     soc: ["Atlas-A2", "Atlas-A3"]
-    tldr: "vLLM 官方昇腾后端插件，集中了 PagedAttention、MLA、MoE 通算掩盖（MC2）与 W4A8/MXFP4 推理融合实践。"
+    tldr: "vLLM 官方昇腾后端插件，集中了 PagedAttention、MLA、MoE 通算掩盖（MC2）与 W4A8/MXFP4 推理融合实践；文档：https://vllm-ascend.readthedocs.io/en/latest/ ｜ 开发者指南：docs/source/developer_guide"
     added_at: "2026-12"
 
   - title: "sgl-project/sgl-kernel-npu（SGLang 昇腾生产级推理算子库）"
@@ -76,7 +76,7 @@ items:
   - title: "FlagOpen/FlagGems（跨硬件 Triton 大模型算子库，原生适配昇腾）"
     url: "https://github.com/FlagOpen/FlagGems"
     archive_url: ""
-    tier: "S"
+    tier: "A"
     type: "repo"
     topics: ["triton", "ops", "llm", "quantization"]
     soc: ["910B", "Atlas-A2", "Atlas-A3", "cross-platform"]
@@ -101,7 +101,7 @@ items:
     type: "repo"
     topics: ["triton", "dsl", "compiler"]
     soc: ["910B", "Atlas-A2", "Atlas-A3"]
-    tldr: "原 Ascend/triton-ascend 已迁入 Triton 上游官方组织并持续活跃更新，将 Python Triton Block 模型编译降维至昇腾 NPU。"
+    tldr: "原 Ascend/triton-ascend 已迁入 Triton 上游官方组织并持续活跃更新，将 Python Triton Block 模型编译降维至昇腾 NPU；官方文档：https://triton-ascend.readthedocs.io/en/latest/"
     added_at: "2026-12"
 
   - title: "tile-ai/tilelang-ascend（TileLang 昇腾后端集成层）"
@@ -111,13 +111,13 @@ items:
     type: "repo"
     topics: ["tilelang", "dsl", "gemm", "attention"]
     soc: ["910B", "Atlas-A2"]
-    tldr: "将 TileLang 原语映射至昇腾 Cube/Vector 单元与片上缓存流水线，覆盖 GEMM、Vector 与 FlashAttention。"
+    tldr: "将 TileLang 原语映射至昇腾 Cube/Vector 单元与片上缓存流水线，覆盖 GEMM、Vector 与 FlashAttention；主仓：https://github.com/tile-ai/tilelang ｜ 文档：https://tilelang.com/"
     added_at: "2026-12"
 
   - title: "NVIDIA/cutlass（CUTLASS 与 CuTe DSL 底层模板标杆）"
     url: "https://github.com/NVIDIA/cutlass"
     archive_url: ""
-    tier: "S"
+    tier: "A"
     type: "repo"
     topics: ["gemm", "dsl", "cute", "benchmark"]
     soc: ["nvidia-gpu", "methodology-ref"]
@@ -127,7 +127,7 @@ items:
   - title: "deepseek-ai/FlashMLA（MLA 融合 Attention Kernel 行业标杆）"
     url: "https://github.com/deepseek-ai/FlashMLA"
     archive_url: ""
-    tier: "S"
+    tier: "A"
     type: "repo"
     topics: ["mla", "attention", "benchmark"]
     soc: ["nvidia-gpu", "methodology-ref"]
@@ -137,7 +137,7 @@ items:
   - title: "deepseek-ai/DeepEP（MoE Expert Parallelism 通算协同标杆）"
     url: "https://github.com/deepseek-ai/DeepEP"
     archive_url: ""
-    tier: "S"
+    tier: "A"
     type: "repo"
     topics: ["moe", "comm-overlap", "benchmark"]
     soc: ["nvidia-gpu", "methodology-ref"]
@@ -182,17 +182,7 @@ items:
     type: "repo"
     topics: ["triton", "ops", "samples"]
     soc: ["910B", "Atlas-A2"]
-    tldr: "官方 Triton-Ascend 算子实现集合与最佳调优实践（含 UB 容量约束、对角线 Grid 调度与双缓冲示例）。"
-    added_at: "2026-12"
-
-  - title: "tile-ai/tilelang（TileLang 高性能算子 DSL 主仓）"
-    url: "https://github.com/tile-ai/tilelang"
-    archive_url: ""
-    tier: "A"
-    type: "repo"
-    topics: ["tilelang", "dsl", "compiler"]
-    soc: ["cross-platform"]
-    tldr: "基于 TVM 构建的高性能算子编程 DSL 主仓库，提供统一张量切分、显式流水与多硬件后端基础设施。"
+    tldr: "官方 Triton-Ascend 算子实现集合与最佳调优实践（含 UB 容量约束、对角线 Grid 调度与双缓冲示例）；官方教程目录：tutorial/"
     added_at: "2026-12"
 
   - title: "flashinfer-ai/flashinfer（工业界 LLM Serving Attention 与采样核标杆）"

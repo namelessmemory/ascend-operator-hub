@@ -14,14 +14,18 @@ Follow this **strict order** when developing or optimizing any Ascend operator:
 | **3. Micro-profile** | [`msopprof`](https://github.com/Ascend/msopprof) | Single operator (real hardware + Simulator) | Which pipe (`AIC`, `AIV`, `MTE2`, `MTE3`, `Scalar`, `FixPipe`) dominates runtime? Are there UB bank conflicts or bubbles? |
 | **4. System-profile** | [`msprof`](https://github.com/Ascend/msprof) + [`msprof-analyze`](https://github.com/Ascend/msprof-analyze) | Multi-op / multi-card serving & training | Where are host-launch gaps, memory copies, stream bubbles, and HCCL/MC2 communication stalls? |
 
-Basic single-op `msopprof` invocation example:
+Standard CANN single-op CLI invocation examples (`msopprof` is the upstream repo/component name; the executable entry point is `msprof op`):
 
 ```bash
-msopprof --output=./prof_result ./your_operator_executable
+# Real-device single-op profiling
+msprof op --output=./prof_result ./your_operator_executable
+
+# Simulator instruction-level pipeline capture (when targeting a specific SoC)
+msprof op simulator --soc-version=<Ascend910B...> --output=./sim_result ./your_operator_executable
 # Inspect generated CSV reports, Roofline data, trace.json, or visualize_data.bin in MindStudio Insight.
 ```
 
-> Always verify exact CLI flags against your installed CANN version (`msopprof --help`), as option names can shift between CANN 8.x and 9.x.
+> Always verify exact CLI flags against your installed CANN version (`msprof op --help`), as option names can shift between CANN 8.x and 9.x.
 
 ---
 

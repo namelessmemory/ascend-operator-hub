@@ -11,6 +11,7 @@ This repository is an **Agent-Native Ascend NPU AI Operator Knowledge Hub**.
    - [`knowledge/ascendc_pitfalls.md`](knowledge/ascendc_pitfalls.md) — 32B alignment, UB double buffering, ND/NZ layout, sync deadlocks, FP32 accumulation.
 3. **Query the curated index deterministically** via `scripts/query_hub.py` instead of scanning raw YAML blindly:
    - `python scripts/query_hub.py --soc <SoC> --topic <tag> --tier <S|A> --json`
+   - `--soc` automatically expands Ascend generation aliases (`Atlas-A2 ↔ 910B`, `Atlas-A3 ↔ 910C`, `Atlas-A5 ↔ Ascend-950`) and includes `generic` tools (while strictly isolating other Ascend generations and `nvidia-gpu`); pass `--strict-soc` for exact single-tag matching. `--topic` uses substring matching when length `>= 4` (e.g. `--topic quant` matches `quantization`).
    - Valid hardware/scope tags: `910B`, `Atlas-A2`, `Atlas-A3`, `Ascend-950`, `Atlas-A5`, `nvidia-gpu`, `methodology-only`, `methodology-ref`, `cross-platform`, `generic`.
 4. **Never confuse reference-only repos with Ascend-runnable code**:
    - Entries tagged `nvidia-gpu` + `methodology-ref` / `methodology-only` are strictly algorithmic or workflow references.

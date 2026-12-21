@@ -49,5 +49,5 @@ items:
     type: "skill"
     topics: ["methodology", "agent-skill"]
     soc: ["nvidia-gpu", "methodology-only"]
-    tldr: "仅借鉴其 Think First, Query Second, Measure Everything 代理闭环方法论（防止脱离 Profiling 机械套清单）；仓内 Kernel 代码面向 NVIDIA GPU。"
+    tldr: "仅借鉴其 Think First, Query Second, Measure Everything 代理闭环方法论（防止脱离 Profiling 机械套清单）；仓内 Kernel 代码面向 NVIDIA GPU，技术博客见 blog/ 目录。"
     added_at: "2026-12"

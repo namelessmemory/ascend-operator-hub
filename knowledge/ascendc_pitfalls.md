@@ -8,6 +8,7 @@ A compact checklist of real-world bugs and performance traps that frequently tri
 
 - **32-byte alignment rule**: DMA transfers (`DataCopy` / `MTE2` / `MTE3`) and scratchpad allocations operate cleanly on **32-byte aligned** boundaries. Misaligned addresses or lengths cause silent truncation, garbage outputs, runtime faults, or severe bandwidth cliffs.
 - **Tail blocks**: Never assume sequence length, hidden size, or batch size is divisible by the tile size or 32B. Always handle tail blocks explicitly (e.g., `DataCopyPad` / masked vector operations / safe padded UB rounding) and test **odd/prime/non-aligned shapes** (like `M=1, 7, 17, 129`).
+- **512B HBM burst alignment & transfer granularity**: While 32B is the minimum functional DMA alignment, saturating HBM bandwidth on Atlas A2/A3 requires **512B-aligned contiguous bursts** (ideally `>= 16KB` per `DataCopy` transaction). Fragmented small DMA copies hit launch/latency walls long before peak HBM bandwidth.
 - **Workspace rounding**: Round temporary UB/L1 allocation sizes up to 32B multiples before slicing offsets.
 
 ---
@@ -30,6 +31,7 @@ A compact checklist of real-world bugs and performance traps that frequently tri
 
 ## 4. Synchronization Deadlocks & Data Races
 
+- **Do NOT mix manual `SetFlag`/`WaitFlag` blindly with `TQue`**: High-level Ascend C `TQue` (`EnQue` / `DeQue`) automatically manages cross-stage pipeline synchronization. Manually stacking redundant `SetFlag` / `WaitFlag` calls on top of `TQue`-managed buffers can easily cause **deadlocks** or destroy overlap.
 - **Mismatched `SetFlag` / `WaitFlag` pairs**: Every cross-pipe dependency must have a matching signal and wait in the exact execution order across **every control-flow branch** (including tail and early-return paths). Missing one hangs the NPU.
 - **Over-broad `PipeBarrier<PIPE_ALL>()`**: Fixes races quickly during prototyping, **but destroys pipeline overlap**. Replace with precise pipe-pair sync (`MTE2→V`, `V→MTE3`, `MTE1→M`, etc.) only after passing `mssanitizer`.
 - **Inter-core sync**: Only synchronize across AIC/AIV or different cores when genuinely required; always run `mssanitizer` in race/sync-check mode after changing sync primitives.
