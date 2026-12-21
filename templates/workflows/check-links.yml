@@ -10,8 +10,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Check links in README and data
+      - name: Check links in README, data, knowledge, and CONTRIBUTING
         uses: lycheeverse/lychee-action@v2
         with:
-          args: --verbose --no-progress 'README.md' 'data/*.yaml' 'CONTRIBUTING.md'
+          args: --verbose --no-progress 'README.md' 'data/*.yaml' 'knowledge/*.md' 'CONTRIBUTING.md'
           fail: true

@@ -17,14 +17,22 @@ from typing import Any
 DATA_ORDER = [
     "docs_and_tools.yaml",
     "core_ops_and_dsl.yaml",
-    "skills.yaml",
     "papers.yaml",
-    "ppts_and_talks.yaml",
+    "deep_dives.yaml",
+]
+
+KNOWLEDGE_DOCS = [
+    ("hardware_specs.md", "AIC/AIV 1:2 分离架构、910B 片上存储预算（192 KiB UB）、Ascend 950 / A5 架构差异与代际硬隔离矩阵"),
+    ("msopprof_diagnosis.md", "`msprobe` / `mssanitizer` / `msprof op` / `msprof-analyze` 工具速查、流水线单元、症状诊断矩阵与 Roofline 指标"),
+    ("ascendc_pitfalls.md", "32B/512B 对齐、双缓冲 UB 减半、ND/NZ 布局、`TQue`/同步死锁、FP32 累加与 CUDA→昇腾移植陷阱"),
+    ("gemm_and_layout.md", "Cube 流水线分块、`FRACTAL_NZ` 布局、FixPipe 融合、L2 Swizzle 与 Grouped/MoE GEMM 模式"),
+    ("attention_mla_fusion.md", "AIC/AIV 非对称流水、Online Softmax 与 skip-scale、1C2V vs 1C1V 权衡、MLA/DSA 稀疏访存与融合"),
+    ("moe_comm_and_quant.md", "MoE EP 通算重叠（A2/A3 `MC2` vs A5 `HCOMM`/`UBMEM`/`URMA`）与低比特量化（`W4A16`/`FP8`/`HiF8`/`MXFP4`）"),
 ]
 
 REQUIRED_FIELDS = ("title", "url", "tier", "type", "topics", "soc", "tldr", "added_at")
 ALLOWED_TIERS = {"S", "A"}
-ALLOWED_TYPES = {"doc", "tool", "repo", "skill", "paper", "ppt", "video", "blog"}
+ALLOWED_TYPES = {"doc", "tool", "repo", "paper", "ppt", "video", "blog"}
 TIER_ORDER = {"S": 0, "A": 1}
 
 
@@ -158,35 +166,40 @@ def render_readme(sections: list[tuple[str, dict[str, Any]]]) -> str:
     tier_a = sum(1 for item in all_items if item["tier"] == "A")
 
     lines: list[str] = [
-        "# Ascend Operator Hub（V3：Agent-Native 昇腾 AI 算子开发全能知识库）",
+        "# Ascend Operator Hub（V4：昇腾 AI 算子调优参考知识库）",
         "",
-        "> **Agent-Native + 高信噪比 + 硬件代际硬隔离**：不存放大体积 PDF / PPT 二进制文件，结合离线本地知识层（`SKILL.md` / `knowledge/` / `scripts/query_hub.py`）与结构化前沿链接库（`data/*.yaml`），支撑 AI Agent 与工程师完成从算子设计、编码、排障到 Profiling 调优的完整闭环。",
+        "> **纯参考知识库 + 离线微架构与模式手册 + 硬件代际硬隔离**：本仓专为 AI Agent 与算子工程师**查阅参考**而构建，不预设全流程自动调优闭环或防作弊治理指令，也不存放大体积 PDF / PPT 二进制文件。",
         "",
-        f"当前共收录 **{total_items}** 条已核验链接（**Tier S 必读核心：{tier_s}** ｜ **Tier A 重要参考：{tier_a}**），覆盖 **{len(sections)}** 个专题。新增/剔除准则与硬件隔离规范见 [CONTRIBUTING.md](CONTRIBUTING.md)。",
+        f"当前共收录 **{total_items}** 条已核验外部链接（**Tier S 核心首选：{tier_s}** ｜ **Tier A 重要参考：{tier_a}**），覆盖 **{len(sections)}** 个专题，并配套 **{len(KNOWLEDGE_DOCS)}** 篇本地离线技术参考文档。新增/剔除准则与硬件隔离规范见 [CONTRIBUTING.md](CONTRIBUTING.md)。",
         "",
-        "## Agent 快速入口（本地离线知识 + 检索 CLI）",
+        "## 本地离线参考知识与检索入口",
         "",
-        "- **Agent 技能总入口**：[`SKILL.md`](SKILL.md)（三条铁律、技术栈决策树、防 Reward Hacking 检查表）",
-        "- **仓库引导文件**：[`AGENTS.md`](AGENTS.md)（Agent 启动与维护命令速查）",
-        "- **本地离线微架构与排障手册**：",
-        "  - [`knowledge/hardware_specs.md`](knowledge/hardware_specs.md) — AIC/AIV 分离架构、910B 片上存储预算与 A2 / A3 / A5 代际硬隔离矩阵",
-        "  - [`knowledge/msopprof_diagnosis.md`](knowledge/msopprof_diagnosis.md) — `msprobe` / `mssanitizer` / `msopprof` / `msprof-analyze` 瓶颈归因诊断矩阵",
-        "  - [`knowledge/ascendc_pitfalls.md`](knowledge/ascendc_pitfalls.md) — 32B 对齐、双缓冲 UB 减半、ND/NZ 布局、同步死锁与 FP32 累加防坑清单",
-        "- **确定性检索 CLI（零第三方依赖）**：`python scripts/query_hub.py --soc Atlas-A2 --topic mla --tier S --json`",
+        "- **Agent 检索引导**：[`AGENTS.md`](AGENTS.md)（参考库定位、检索命令与硬件标签说明）",
+        "- **离线微架构与算子模式手册（`knowledge/`）**：",
+    ]
+
+    for kfile, kdesc in KNOWLEDGE_DOCS:
+        lines.append(f"  - [`knowledge/{kfile}`](knowledge/{kfile}) — {kdesc}")
+
+    lines.extend([
+        "- **确定性检索 CLI（零第三方依赖）**：",
+        "  - 查外部索引：`python scripts/query_hub.py --soc Atlas-A2 --topic mla --include-ref`",
+        "  - 查本地离线手册：`python scripts/query_hub.py --scope knowledge --keyword \"skip-scale\"`",
+        "  - 联合检索（JSON）：`python scripts/query_hub.py --scope all --soc Atlas-A5 --keyword \"DeepEP\" --json`",
         "",
-        "## 收录铁律与硬件隔离标签规范",
+        "## 收录原则与硬件隔离标签规范",
         "",
-        "- **只留高权重**：优先覆盖 Attention / MLA / NSA、GEMM / Grouped GEMM、MoE 通算重叠（MC2 / DeepEP）、FP8 / FP4 / W4A16 低比特量化、CATLASS / PTO-ISA / AscendNPU-IR / Triton-Ascend / TileLang / SGLang-NPU / FlagGems、`msprof` / `msopprof` / `msSanitizer` / `msProbe`，以及高权威 LLM-for-Kernel 方法论与官方 Agent Skill。",
+        "- **只留高权威算子知识**：聚焦 Attention / MLA / DSA / NSA、GEMM / Grouped GEMM、MoE 通算重叠（`MC2` / `DeepEP-Ascend`）、FP8 / HiF8 / FP4 / W4A16 低比特量化、CANN 开源底座与 DSL（`catlass` / `ops-*` / `hcomm` / `pto-isa` / `pypto` / `AscendNPU-IR` / `triton-ascend` / `tilelang-ascend` / `DeepGEMM-Ascend` / `FlashMLA` / `vllm-ascend` / `sgl-kernel-npu`），以及 `msprof` / `msopprof` / `msSanitizer` / `msProbe` 工具链。",
+        "- **严格剥离流程噪音**：不收录全流程 Agent 工作流 Skill、LLM-for-Kernel / RL 自动写核论文、评测基准元论文、个人二手打包案例仓与已被替代的早期基线（如 FA3）。",
         "- **硬件代际与跨平台硬隔离标签（`soc`）**：",
-        "  - 昇腾硬件：`910B`、`Atlas-A2`、`Atlas-A3`、`Ascend-950`、`Atlas-A5`（严禁将 `Atlas-A5` / `CANN 9.3+` 专属特性照搬至 `910B` / `Atlas-A2`）",
-        "  - 非昇腾参照：`nvidia-gpu` + `methodology-ref`（仅算法/架构参照）或 `methodology-only`（仅代理工作流方法论参照）",
+        "  - 昇腾硬件：`910B` / `Atlas-A2`、`910C` / `Atlas-A3`、`Ascend-950` / `Atlas-A5`（`DeepGEMM-Ascend`、`DeepEP-Ascend`、`FlashMLA` main 分支仅面向 `Ascend-950` / CANN 9.2+–9.3+，不可直接套用至 `910B` / `Atlas-A2` / `Atlas-A3`）",
+        "  - 非昇腾算法参照：`nvidia-gpu` + `methodology-ref`（仅作算法/架构参照，不可直接编译于昇腾）",
         "  - 通用标签：`cross-platform`（跨硬件理论/标准）、`generic`（与具体 SoC 无关的通用工具）",
-        "- **坚决做减法**：拒绝传统 HPC 科学计算、底层 Profiler 二次开发接口、已废弃/停更镜像与高度重复早期基准；每条资源必须标明 `tier: S | A`。",
-        "- **人机共读 + 防失效**：`data/*.yaml` 为唯一数据源（`README.md` 由 `scripts/build_readme.py` 自动生成并校验重复 URL），易失效外链请补充 `archive_url` 快照。",
+        "- **人机共读 + 防失效**：`data/*.yaml` 为外部索引唯一数据源（`README.md` 由 `scripts/build_readme.py` 自动生成并校验重复 URL），易失效外链请补充 `archive_url` 快照。",
         "",
         "## 目录导航",
         "",
-    ]
+    ])
 
     for idx, (fname, doc) in enumerate(sections, start=1):
         items = doc["items"]
@@ -237,6 +250,11 @@ def render_readme(sections: list[tuple[str, dict[str, Any]]]) -> str:
 
 
 def build_from_dir(repo_root: Path) -> str:
+    for kfile, _ in KNOWLEDGE_DOCS:
+        kpath = repo_root / "knowledge" / kfile
+        if not kpath.is_file():
+            raise ValueError(f"Missing local knowledge document: knowledge/{kfile}")
+
     sections: list[tuple[str, dict[str, Any]]] = []
     seen_urls: dict[str, str] = {}
     for fname in DATA_ORDER:
@@ -267,7 +285,7 @@ def main() -> int:
         if current != generated:
             print("ERROR: README.md is out of date. Run `python scripts/build_readme.py`.", file=sys.stderr)
             return 1
-        print("OK: README.md is up to date and all data/*.yaml schemas are valid.")
+        print("OK: README.md is up to date, knowledge docs exist, and all data/*.yaml schemas are valid.")
         return 0
 
     readme_path.write_text(generated, encoding="utf-8")

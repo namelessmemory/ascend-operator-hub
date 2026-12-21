@@ -1,5 +1,5 @@
 section: "生产级核心算子库、模板引擎与多前端 DSL"
-description: "大模型训练/推理一线生产算子源码（CATLASS / ops-transformer / ops-nn / vLLM-Ascend / sgl-kernel-npu / FlagGems）、统一编译底座（PTO-ISA / AscendNPU-IR）、跨硬件标杆及 Triton/TileLang 多前端生态。"
+description: "大模型训练/推理一线生产算子源码（CATLASS / ops-* / hcomm / vLLM-Ascend / sgl-kernel-npu / DeepGEMM-Ascend / DeepEP-Ascend / FlashMLA）、统一编译底座（PTO-ISA / PyPTO / AscendNPU-IR / DeepJIT）、跨硬件算法标杆及 Triton/TileLang 多前端生态。"
 items:
   - title: "cann/catlass（昇腾版 CUTLASS 底层矩阵与融合模板库）"
     url: "https://gitcode.com/cann/catlass"
@@ -42,6 +42,17 @@ items:
     tldr: "CANN 官方 Parallel Tile Operation 虚拟指令集（90+ Tile 指令），是 PyPTO 与 TileLang 跨昇腾硬件代际统一降维的核心底座。"
     added_at: "2026-12"
 
+  - title: "cann/pypto（CANN 官方 PTO 高性能 Tile 编程框架）"
+    url: "https://gitcode.com/cann/pypto"
+    archive_url: ""
+    tier: "S"
+    type: "repo"
+    topics: ["pypto", "pto-isa", "tile", "dsl", "compiler"]
+    soc: ["Atlas-A2", "Atlas-A3", "Atlas-A5"]
+    cann: "9.0+"
+    tldr: "CANN 官方基于 PTO 范式的高性能 Tile 编程框架与多级 IR 系统，面向复杂融合算子与多代昇腾硬件统一开发。"
+    added_at: "2026-12"
+
   - title: "Ascend/AscendNPU-IR（BiSheng MLIR 开放编译器中间表示）"
     url: "https://gitcode.com/Ascend/ascendnpu-ir"
     archive_url: "https://github.com/Ascend/AscendNPU-IR"
@@ -51,6 +62,16 @@ items:
     soc: ["Atlas-A2", "Atlas-A3", "Atlas-A5"]
     cann: "9.0+"
     tldr: "基于 MLIR 的昇腾开放编译器 IR（BiSheng IR），桥接 Triton/TileLang/PyPTO 等多前端 DSL 与底层昇腾指令生成。"
+    added_at: "2026-12"
+
+  - title: "cann/hcomm（CANN 官方底层集合通信库）"
+    url: "https://gitcode.com/cann/hcomm"
+    archive_url: ""
+    tier: "S"
+    type: "repo"
+    topics: ["comm-overlap", "hccl", "mc2", "moe"]
+    soc: ["Atlas-A2", "Atlas-A3", "Atlas-A5"]
+    tldr: "CANN 底层集合通信库，支撑 HCCL、MoE/TP 通算重叠（MC2）及 Ascend 950 UBMEM/URMA 通信原语。"
     added_at: "2026-12"
 
   - title: "vllm-project/vllm-ascend（工业界推理生产算子插件）"
@@ -73,16 +94,6 @@ items:
     tldr: "SGLang 官方昇腾 NPU Kernel 库，采用 Ascend C AOT 与 Triton/TileLang JIT 混合算子注册机制，覆盖 MLA/MoE/MTP 等前沿推理核。"
     added_at: "2026-12"
 
-  - title: "FlagOpen/FlagGems（跨硬件 Triton 大模型算子库，原生适配昇腾）"
-    url: "https://github.com/FlagOpen/FlagGems"
-    archive_url: ""
-    tier: "A"
-    type: "repo"
-    topics: ["triton", "ops", "llm", "quantization"]
-    soc: ["910B", "Atlas-A2", "Atlas-A3", "cross-platform"]
-    tldr: "基于 Triton 实现的高性能大模型通用算子库，通过多级算子路由原生适配昇腾，覆盖 Gated RMSNorm、RoPE、MoE 路由与量化原语。"
-    added_at: "2026-12"
-
   - title: "deepseek-ai/DeepGEMM-Ascend（昇腾 Ascend 950 / A5 极致矩阵乘库）"
     url: "https://github.com/deepseek-ai/DeepGEMM-Ascend"
     archive_url: ""
@@ -92,6 +103,28 @@ items:
     soc: ["Ascend-950", "Atlas-A5"]
     cann: "9.3+"
     tldr: "DeepSeek 开源的昇腾 Ascend 950（Atlas A5）极致矩阵乘库，支持 BF16/FP8/FP4 GEMM、MQA logits 与 MegaMoE，采用稀疏数据加载与协程流水线（硬隔离：不可直接照搬至 910B/A2）。"
+    added_at: "2026-12"
+
+  - title: "deepseek-ai/DeepEP-Ascend（昇腾 Ascend 950 / A5 MoE EP 通信库）"
+    url: "https://github.com/deepseek-ai/DeepEP-Ascend"
+    archive_url: ""
+    tier: "S"
+    type: "repo"
+    topics: ["moe", "comm-overlap", "hccl", "fp8"]
+    soc: ["Ascend-950", "Atlas-A5"]
+    cann: "9.2+"
+    tldr: "DeepSeek 面向华为 Ascend 950（Atlas A5）的高性能 MoE EP 通信库，API 对齐 DeepEP，基于 Ascend C + HCOMM/UBMEM/URMA 实现 FP8 dispatch 与延迟 epilogue（硬隔离：仅验证于 Ascend 950，不可照搬至 910B/A2）。"
+    added_at: "2026-12"
+
+  - title: "deepseek-ai/FlashMLA（MLA / 稀疏 Attention 融合内核库，原生支持昇腾 950）"
+    url: "https://github.com/deepseek-ai/FlashMLA"
+    archive_url: ""
+    tier: "S"
+    type: "repo"
+    topics: ["mla", "attention", "sparse-attention", "fusion"]
+    soc: ["Ascend-950", "Atlas-A5", "nvidia-gpu"]
+    cann: "9.2+"
+    tldr: "DeepSeek 高性能 Attention/MLA 内核库，已原生支持华为昇腾 Ascend 950（Atlas A5）稀疏 Prefill/Decode 与 fused norm+RoPE+attention+RoPE+cast 融合核（Prefill 425 TFlops / 98.5% 峰值，Decode 372 TFlops / 86.1% 峰值）；注意 main 分支仅面向 Ascend 950 与 Blackwell，不适用于 910B/A2/A3。"
     added_at: "2026-12"
 
   - title: "triton-lang/triton-ascend（官方 Triton-Ascend 上游主仓）"
@@ -114,6 +147,46 @@ items:
     tldr: "将 TileLang 原语映射至昇腾 Cube/Vector 单元与片上缓存流水线，覆盖 GEMM、Vector 与 FlashAttention；主仓：https://github.com/tile-ai/tilelang ｜ 文档：https://tilelang.com/"
     added_at: "2026-12"
 
+  - title: "flagos-ai/FlagGems（跨硬件 Triton 大模型算子库，原生适配昇腾）"
+    url: "https://github.com/flagos-ai/FlagGems"
+    archive_url: ""
+    tier: "A"
+    type: "repo"
+    topics: ["triton", "ops", "llm", "quantization"]
+    soc: ["910B", "Atlas-A2", "Atlas-A3", "cross-platform"]
+    tldr: "基于 Triton 实现的高性能大模型通用算子库（原 FlagOpen/FlagGems），通过多级算子路由原生适配昇腾，覆盖 Gated RMSNorm、RoPE、MoE 路由与量化原语。"
+    added_at: "2026-12"
+
+  - title: "cann/ops-math（CANN 官方基础数学与归约算子库）"
+    url: "https://gitcode.com/cann/ops-math"
+    archive_url: ""
+    tier: "A"
+    type: "repo"
+    topics: ["math", "reduction", "ascend-c"]
+    soc: ["Atlas-A2", "Atlas-A3", "Atlas-A5"]
+    tldr: "CANN 开源基础数学、归约、类型转换与形状变换核心算子库，补齐 ops-transformer 与 ops-nn 之外的官方基础算子参考。"
+    added_at: "2026-12"
+
+  - title: "deepseek-ai/DeepJIT（轻量级 xPU 内核运行时 JIT 编译库）"
+    url: "https://github.com/deepseek-ai/DeepJIT"
+    archive_url: ""
+    tier: "A"
+    type: "repo"
+    topics: ["jit", "compiler", "ascend-c"]
+    soc: ["Ascend-950", "Atlas-A5", "cross-platform"]
+    tldr: "DeepSeek 轻量级 xPU 内核运行时 JIT 编译库，是 DeepGEMM-Ascend 与 DeepEP-Ascend 的共同动态编译底座。"
+    added_at: "2026-12"
+
+  - title: "deepseek-ai/DeepSelect（DSA TopK 筛选与采样内核参考）"
+    url: "https://github.com/deepseek-ai/DeepSelect"
+    archive_url: ""
+    tier: "A"
+    type: "repo"
+    topics: ["sparse-attention", "topk", "sampling"]
+    soc: ["cross-platform", "methodology-ref"]
+    tldr: "DeepSeek Sparse Attention（DSA）TopK 索引筛选与采样内核参考实现。"
+    added_at: "2026-12"
+
   - title: "NVIDIA/cutlass（CUTLASS 与 CuTe DSL 底层模板标杆）"
     url: "https://github.com/NVIDIA/cutlass"
     archive_url: ""
@@ -124,24 +197,14 @@ items:
     tldr: "高性能线性代数模板库及 Python 嵌入式 CuTe DSL 行业标杆，理解现代 Tile/Layout 抽象与昇腾 CATLASS 设计理念的必读参照。"
     added_at: "2026-12"
 
-  - title: "deepseek-ai/FlashMLA（MLA 融合 Attention Kernel 行业标杆）"
-    url: "https://github.com/deepseek-ai/FlashMLA"
-    archive_url: ""
-    tier: "A"
-    type: "repo"
-    topics: ["mla", "attention", "benchmark"]
-    soc: ["nvidia-gpu", "methodology-ref"]
-    tldr: "Multi-head Latent Attention 极致优化内核标杆实现（CUDA/PTX 实现，仅作算法与 KV 压缩访存模式跨硬件参照，不可直接编译于昇腾）。"
-    added_at: "2026-12"
-
-  - title: "deepseek-ai/DeepEP（MoE Expert Parallelism 通算协同标杆）"
+  - title: "deepseek-ai/DeepEP（MoE Expert Parallelism 通算协同标杆，NVIDIA 版）"
     url: "https://github.com/deepseek-ai/DeepEP"
     archive_url: ""
     tier: "A"
     type: "repo"
     topics: ["moe", "comm-overlap", "benchmark"]
     soc: ["nvidia-gpu", "methodology-ref"]
-    tldr: "MoE 专家并行低延迟/高吞吐通信库标杆（NVIDIA 实现，仅作设计昇腾 MC2 与通算重叠 Kernel 的算法参照）。"
+    tldr: "NVIDIA 版 MoE 专家并行低延迟/高吞吐通信库标杆（仅作算法参照；Ascend 950 原生实现见上方 deepseek-ai/DeepEP-Ascend）。"
     added_at: "2026-12"
 
   - title: "Ascend/pytorch（TorchNPU 昇腾 PyTorch 适配主仓）"
@@ -151,7 +214,7 @@ items:
     type: "repo"
     topics: ["pytorch", "torch-npu", "integration"]
     soc: ["910B", "Atlas-A2", "Atlas-A3", "Atlas-A5"]
-    tldr: "昇腾 PyTorch 官方适配插件主仓，自定义 Ascend C/Triton 算子接入 PyTorch 运行时、图编译与流管理必查。"
+    tldr: "昇腾 PyTorch 官方适配插件主仓，自定义 Ascend C/Triton 算子接入 PyTorch 运行时、图编译与流管理参考。"
     added_at: "2026-12"
 
   - title: "Ascend/op-plugin（TorchNPU 官方算子注册与调度插件仓）"
@@ -162,17 +225,6 @@ items:
     topics: ["pytorch", "op-plugin", "aclnn", "ascend-c"]
     soc: ["910B", "Atlas-A2", "Atlas-A3", "Atlas-A5"]
     tldr: "查看 PyTorch ATen 算子到 aclnn / Ascend C 算子的官方绑定、Shape 推导与分发实现范式。"
-    added_at: "2026-12"
-
-  - title: "HyosungSink/CANN-AscendC-optimization-Cases（67 个 CANN 9.0+ 优化案例）"
-    url: "https://github.com/HyosungSink/CANN-AscendC-optimization-Cases"
-    archive_url: ""
-    tier: "A"
-    type: "repo"
-    topics: ["ascend-c", "cases", "optimization"]
-    soc: ["Atlas-A2", "Atlas-A3"]
-    cann: "9.0+"
-    tldr: "社区个人整理的 67 个 Atlas A2/A3 Ascend C 算子源码与实测优化记录（注意：60-66 号 tcuscan 案例为传统 HPC 算子，AI 场景请聚焦前 59 个与 67 号案例）。"
     added_at: "2026-12"
 
   - title: "Ascend/triton-ascend-ops（官方 Triton-Ascend 算子样例与调优实践）"

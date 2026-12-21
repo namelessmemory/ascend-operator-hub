@@ -1,5 +1,5 @@
-section: "前沿学术论文（核心 AI 负载与 LLM-for-Kernel）"
-description: "聚焦 Attention/MLA/NSA、非对称硬件流水、MoE 通算重叠、低比特量化与精简高权威 LLM/RL 自动化算子生成论文（已剔除冗余早期基准）。"
+section: "核心 AI 算子与硬件架构论文"
+description: "精选聚焦 Attention / MLA / NSA、非对称硬件异步流水、MoE 通算重叠、低比特混合精度矩阵乘与昇腾超节点架构的高权威论文（已剔除 LLM-for-Kernel 元论文、评测基准与已被 FA4 覆盖的早期 FA3）。"
 items:
   - title: "FlashAttention-4: Algorithm and Kernel Pipelining Co-Design for Asymmetric Hardware Scaling"
     url: "https://arxiv.org/abs/2603.05451"
@@ -9,16 +9,6 @@ items:
     topics: ["attention", "async-pipeline", "asymmetric-scaling", "cute-dsl"]
     soc: ["nvidia-gpu", "methodology-ref"]
     tldr: "针对矩阵算力与特殊函数/访存带宽非对称扩展提出异步流水与软件 exp 多项式近似，与昇腾 AIC 强/AIV 受限痛点高度同构。"
-    added_at: "2026-12"
-
-  - title: "Native Sparse Attention: Hardware-Aligned and Natively Trainable Sparse Attention"
-    url: "https://arxiv.org/abs/2502.11089"
-    archive_url: ""
-    tier: "A"
-    type: "paper"
-    topics: ["attention", "sparse-attention", "hardware-aligned"]
-    soc: ["cross-platform"]
-    tldr: "DeepSeek 提出的硬件对齐原生稀疏注意力（NSA），通过块级压缩/选择/滑窗访存大幅提升长上下文算子硬件利用率。"
     added_at: "2026-12"
 
   - title: "DeepSeek-V3 Technical Report（MLA / 细粒度 FP8 / DualPipe 通算重叠）"
@@ -41,74 +31,14 @@ items:
     tldr: "针对 AIC/AIV 分离架构剖析 W4A16 混合精度矩阵乘的访存瓶颈，给出反量化与 Cube 协同的高效 Kernel 设计。"
     added_at: "2026-12"
 
-  - title: "KernelBench: Can LLMs Write Efficient GPU Kernels?"
-    url: "https://arxiv.org/abs/2502.10517"
+  - title: "Native Sparse Attention: Hardware-Aligned and Natively Trainable Sparse Attention"
+    url: "https://arxiv.org/abs/2502.11089"
     archive_url: ""
     tier: "A"
     type: "paper"
-    topics: ["llm-for-kernels", "benchmark"]
+    topics: ["attention", "sparse-attention", "hardware-aligned"]
     soc: ["cross-platform"]
-    tldr: "AI 写 Kernel 领域的行业基准（fast_p 指标与分级评测），确立正确性与硬件加速比联合打分范式。"
-    added_at: "2026-12"
-
-  - title: "MultiKernelBench: A Multi-Platform Benchmark for Kernel Generation"
-    url: "https://arxiv.org/abs/2507.17773"
-    archive_url: ""
-    tier: "S"
-    type: "paper"
-    topics: ["llm-for-kernels", "benchmark", "ascend-c"]
-    soc: ["910B", "cross-platform"]
-    tldr: "首个横跨 CUDA / Ascend C / Pallas TPU 的多硬件算子生成基准，揭示跨平台语料稀疏与少样本提示规律。"
-    added_at: "2026-12"
-
-  - title: "Kevin: Multi-Turn RL for Generating CUDA Kernels"
-    url: "https://arxiv.org/abs/2507.11948"
-    archive_url: ""
-    tier: "A"
-    type: "paper"
-    topics: ["llm-for-kernels", "rl", "anti-hacking"]
-    soc: ["cross-platform"]
-    tldr: "多轮强化学习迭代调优 Kernel 的代表作，系统解决代理静默回退 PyTorch 与 Reward Hacking 作弊问题。"
-    added_at: "2026-12"
-
-  - title: "AscendOptimizer: Episodic Agent for Ascend NPU Operator Optimization"
-    url: "https://arxiv.org/abs/2603.23566"
-    archive_url: ""
-    tier: "S"
-    type: "paper"
-    topics: ["llm-for-kernels", "agent", "tiling"]
-    soc: ["910B"]
-    tldr: "面向已有算子的自动化调优 Agent，结合 Profiling 闭环搜索 Host Tiling、Rewind 消融归因并沉淀情景经验卡。"
-    added_at: "2026-12"
-
-  - title: "AgenticCANN: Automated Ascend C Operator Generation via Knowledge-Augmented Agentic Evolution"
-    url: "https://arxiv.org/abs/2607.26661"
-    archive_url: ""
-    tier: "S"
-    type: "paper"
-    topics: ["llm-for-kernels", "agent", "ascend-c"]
-    soc: ["910B"]
-    tldr: "采用分层领域知识路由与阶段自适应演化策略，弥补低语料环境下大模型生成 Ascend C 算子的能力缺口。"
-    added_at: "2026-12"
-
-  - title: "CANN Bench: Benchmarking Agent Generated Kernels against Real NPU and Algorithmic Limits"
-    url: "https://arxiv.org/abs/2607.20518"
-    archive_url: ""
-    tier: "A"
-    type: "paper"
-    topics: ["benchmark", "verification", "ascend-c"]
-    soc: ["910B"]
-    tldr: "建立编译通过率、全用例精度与硬件真实加速比三维评测基准，严厉拦截偷调高层 API 或单 Shape 硬编码。"
-    added_at: "2026-12"
-
-  - title: "FlashAttention-3: Fast and Accurate Attention with Asynchrony and Low-precision"
-    url: "https://arxiv.org/abs/2407.08608"
-    archive_url: ""
-    tier: "A"
-    type: "paper"
-    topics: ["attention", "async-pipeline", "fp8"]
-    soc: ["nvidia-gpu", "methodology-ref"]
-    tldr: "异步流水掩盖与 FP8 低精度 Attention 的经典 Hopper 基线论文，作为 FA4 的前置理论基础保留。"
+    tldr: "DeepSeek 提出的硬件对齐原生稀疏注意力（NSA），通过块级压缩/选择/滑窗访存大幅提升长上下文算子硬件利用率。"
     added_at: "2026-12"
 
   - title: "Serving Large Language Models on Huawei CloudMatrix384"
@@ -119,24 +49,4 @@ items:
     topics: ["architecture", "llm-serving", "cluster"]
     soc: ["Atlas-A3"]
     tldr: "系统性介绍华为 CloudMatrix384 超节点架构、多 Die 互联带宽特性及大模型推理通信/算子协同优化。"
-    added_at: "2026-12"
-
-  - title: "AscendCraft: Automatic Ascend NPU Kernel Generation via DSL-Guided Transcompilation"
-    url: "https://arxiv.org/abs/2601.22760"
-    archive_url: ""
-    tier: "A"
-    type: "paper"
-    topics: ["llm-for-kernels", "dsl", "compiler"]
-    soc: ["910B"]
-    tldr: "通过轻量级抽象 DSL 对片上执行语义建模并转译降维至 Ascend C，绕过 LLM 直接手写底层语法的高失败率。"
-    added_at: "2026-12"
-
-  - title: "AscendGYM: A Cost-Aware Kernel Optimization Benchmark for Real-World Workloads on Ascend NPUs"
-    url: "https://arxiv.org/abs/2611.17621"
-    archive_url: ""
-    tier: "A"
-    type: "paper"
-    topics: ["benchmark", "llm-for-kernels", "cost-aware"]
-    soc: ["910B"]
-    tldr: "引入 Speedup-Token Score（STS）指标，衡量 Agent 以最少搜索与编译成本换取真实硬件加速比的效率。"
     added_at: "2026-12"

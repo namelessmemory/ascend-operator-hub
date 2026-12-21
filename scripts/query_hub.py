@@ -1,17 +1,24 @@
 #!/usr/bin/env python3
-"""Deterministic CLI to query Ascend Operator Hub YAML datasets.
+"""Deterministic CLI to query Ascend Operator Hub YAML datasets and local knowledge docs.
 
 Zero third-party dependencies (reuses loader and DATA_ORDER from build_readme.py).
 Designed for both humans and AI Agents looking up resources by SoC, topic, tier,
-type, or keyword. Supports Ascend generation alias expansion (Atlas-A2 <-> 910B,
-Atlas-A3 <-> 910C, Atlas-A5 <-> Ascend-950) and includes `generic` tools by
-default when filtering by an Ascend SoC.
+type, or keyword.
+
+Features:
+- `--scope links|knowledge|all` (default: `links` for backward compatibility).
+- Ascend generation alias expansion (`Atlas-A2 <-> 910B`, `Atlas-A3 <-> 910C`,
+  `Atlas-A5 <-> Ascend-950`) and `generic` tool inclusion by default.
+- `--include-ref` to also include `cross-platform` and `methodology-ref` entries
+  when filtering by an Ascend SoC.
+- `--strict-soc` to disable alias expansion, `generic`, and reference expansion.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 from typing import Any
@@ -31,6 +38,15 @@ SOC_EQUIVALENTS: dict[str, set[str]] = {
     "ascend-950": {"atlas-a5", "ascend-950"},
 }
 
+KNOWLEDGE_SOC_TERMS: dict[str, tuple[str, ...]] = {
+    "atlas-a2": ("atlas-a2", "atlas a2", "910b", "a2/a3", "a2"),
+    "910b": ("atlas-a2", "atlas a2", "910b", "a2/a3", "a2"),
+    "atlas-a3": ("atlas-a3", "atlas a3", "910c", "cloudmatrix384", "a2/a3", "a3"),
+    "910c": ("atlas-a3", "atlas a3", "910c", "cloudmatrix384", "a2/a3", "a3"),
+    "atlas-a5": ("atlas-a5", "atlas a5", "ascend-950", "ascend 950", "950dt", "950pr", "950", "a5"),
+    "ascend-950": ("atlas-a5", "atlas a5", "ascend-950", "ascend 950", "950dt", "950pr", "950", "a5"),
+}
+
 
 def load_all_items(repo_root: Path) -> list[dict[str, Any]]:
     records: list[dict[str, Any]] = []
@@ -46,11 +62,73 @@ def load_all_items(repo_root: Path) -> list[dict[str, Any]]:
     return records
 
 
+def _compact_snippet(lines: list[str], max_chars: int = 320) -> str:
+    cleaned: list[str] = []
+    for line in lines:
+        s = line.strip()
+        if not s or s == "---" or s.startswith("```"):
+            continue
+        cleaned.append(re.sub(r"\s+", " ", s))
+    text = " ".join(cleaned)
+    if len(text) <= max_chars:
+        return text
+    return text[: max_chars - 3].rstrip() + "..."
+
+
+def load_knowledge_sections(repo_root: Path) -> list[dict[str, Any]]:
+    knowledge_dir = repo_root / "knowledge"
+    if not knowledge_dir.is_dir():
+        return []
+
+    sections: list[dict[str, Any]] = []
+    for path in sorted(knowledge_dir.glob("*.md")):
+        raw_lines = path.read_text(encoding="utf-8").splitlines()
+        doc_title = path.stem
+        for line in raw_lines:
+            if line.startswith("# "):
+                doc_title = line[2:].strip()
+                break
+
+        current_heading = doc_title
+        start_line = 1
+        buf: list[str] = []
+
+        def _flush(end_line: int) -> None:
+            body_text = "\n".join(buf).strip()
+            if not body_text:
+                return
+            snippet = _compact_snippet(buf)
+            if not snippet:
+                return
+            sections.append({
+                "file": f"knowledge/{path.name}",
+                "doc_title": doc_title,
+                "heading": current_heading,
+                "start_line": start_line,
+                "end_line": end_line,
+                "snippet": snippet,
+                "text": body_text,
+            })
+
+        for idx, line in enumerate(raw_lines, start=1):
+            if line.startswith("## "):
+                _flush(idx - 1)
+                current_heading = line[3:].strip()
+                start_line = idx
+                buf = []
+            else:
+                buf.append(line)
+        _flush(len(raw_lines))
+
+    return sections
+
+
 def filter_items(
     records: list[dict[str, Any]],
     *,
     soc: str | None = None,
     strict_soc: bool = False,
+    include_ref: bool = False,
     topic: str | None = None,
     tier: str | None = None,
     item_type: str | None = None,
@@ -68,6 +146,8 @@ def filter_items(
             allowed_socs = {soc_q}
         else:
             allowed_socs = SOC_EQUIVALENTS[soc_q] | {"generic"}
+            if include_ref:
+                allowed_socs |= {"cross-platform", "methodology-ref"}
     else:
         allowed_socs = set()
 
@@ -102,36 +182,61 @@ def filter_items(
     return out
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(description="Query Ascend Operator Hub structured YAML datasets.")
-    parser.add_argument("--soc", help="Filter by SoC/scope tag (expands Atlas-A2<->910B, Atlas-A3<->910C, Atlas-A5<->Ascend-950 and includes 'generic' tools for Ascend SoCs).")
-    parser.add_argument("--strict-soc", action="store_true", help="Disable alias expansion and 'generic' inclusion; require exact SoC tag match.")
-    parser.add_argument("--topic", help="Filter by topic tag (exact match; substring match when length >= 4, e.g. 'quant' matches 'quantization').")
-    parser.add_argument("--tier", choices=["S", "A", "s", "a"], help="Filter by tier weight (S or A).")
-    parser.add_argument("--type", dest="item_type", help="Filter by resource type (doc, tool, repo, skill, paper, ppt, video, blog).")
-    parser.add_argument("--keyword", "-k", help="Case-insensitive substring search across title, tldr, URL, topics, and soc.")
-    parser.add_argument("--json", action="store_true", help="Emit JSON output for Agent consumption.")
-    args = parser.parse_args()
+def _term_matches(haystack: str, term: str) -> bool:
+    if len(term) <= 2 and term.isalnum():
+        return re.search(rf"(?<![a-z0-9]){re.escape(term)}(?![a-z0-9])", haystack) is not None
+    return term in haystack
 
-    repo_root = SCRIPTS_DIR.parent
-    matches = filter_items(
-        load_all_items(repo_root),
-        soc=args.soc,
-        strict_soc=args.strict_soc,
-        topic=args.topic,
-        tier=args.tier,
-        item_type=args.item_type,
-        keyword=args.keyword,
-    )
 
-    if args.json:
-        print(json.dumps(matches, ensure_ascii=False, indent=2))
-        return 0
+def filter_knowledge(
+    sections: list[dict[str, Any]],
+    *,
+    soc: str | None = None,
+    strict_soc: bool = False,
+    topic: str | None = None,
+    keyword: str | None = None,
+) -> list[dict[str, Any]]:
+    soc_q = soc.lower() if soc else None
+    topic_q = topic.lower() if topic else None
+    kw_q = keyword.lower() if keyword else None
 
+    if soc_q:
+        if strict_soc or soc_q not in KNOWLEDGE_SOC_TERMS:
+            soc_terms: tuple[str, ...] = (soc_q,)
+        else:
+            soc_terms = KNOWLEDGE_SOC_TERMS[soc_q]
+    else:
+        soc_terms = ()
+
+    out: list[dict[str, Any]] = []
+    for sec in sections:
+        haystack = " ".join([
+            sec["file"],
+            sec["doc_title"],
+            sec["heading"],
+            sec["text"],
+        ]).lower()
+        if soc_terms and not any(_term_matches(haystack, term) for term in soc_terms):
+            continue
+        if topic_q and not _term_matches(haystack, topic_q):
+            continue
+        if kw_q and kw_q not in haystack:
+            continue
+        out.append({
+            "file": sec["file"],
+            "doc_title": sec["doc_title"],
+            "heading": sec["heading"],
+            "start_line": sec["start_line"],
+            "end_line": sec["end_line"],
+            "snippet": sec["snippet"],
+        })
+    return out
+
+
+def _print_resources(matches: list[dict[str, Any]]) -> None:
     if not matches:
-        print("No matching resources found.")
-        return 0
-
+        print("No matching external resources found.")
+        return
     print(f"Found {len(matches)} matching resource(s):\n")
     for item in matches:
         soc = ", ".join(item.get("soc", []))
@@ -144,6 +249,106 @@ def main() -> int:
         print(f"    SoC:    {soc}{cann}")
         print(f"    Topics: {topics}  [{item['source_file']}]")
         print(f"    TL;DR:  {item['tldr']}\n")
+
+
+def _print_knowledge(matches: list[dict[str, Any]]) -> None:
+    if not matches:
+        print("No matching local knowledge sections found.")
+        return
+    print(f"Found {len(matches)} matching knowledge section(s):\n")
+    for sec in matches:
+        print(f"[KNOWLEDGE] {sec['file']}:{sec['start_line']}-{sec['end_line']} — {sec['heading']}")
+        print(f"    Doc:     {sec['doc_title']}")
+        print(f"    Snippet: {sec['snippet']}\n")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Query Ascend Operator Hub structured YAML datasets and local knowledge docs.")
+    parser.add_argument(
+        "--scope",
+        choices=["links", "knowledge", "all"],
+        default="links",
+        help="Search scope: 'links' (data/*.yaml, default), 'knowledge' (knowledge/*.md), or 'all'.",
+    )
+    parser.add_argument(
+        "--soc",
+        help="Filter by SoC/scope tag (expands Atlas-A2<->910B, Atlas-A3<->910C, Atlas-A5<->Ascend-950 and includes 'generic' tools for Ascend SoCs).",
+    )
+    parser.add_argument(
+        "--strict-soc",
+        action="store_true",
+        help="Disable alias expansion, 'generic', and '--include-ref' expansion; require exact SoC tag match.",
+    )
+    parser.add_argument(
+        "--include-ref",
+        action="store_true",
+        help="When filtering by an Ascend SoC (without --strict-soc), also include 'cross-platform' and 'methodology-ref' entries.",
+    )
+    parser.add_argument(
+        "--topic",
+        help="Filter by topic tag (exact match; substring match when length >= 4 for links; text match for knowledge).",
+    )
+    parser.add_argument("--tier", choices=["S", "A", "s", "a"], help="Filter external links by tier weight (S or A).")
+    parser.add_argument("--type", dest="item_type", help="Filter external links by resource type (doc, tool, repo, paper, ppt, video, blog).")
+    parser.add_argument("--keyword", "-k", help="Case-insensitive substring search.")
+    parser.add_argument("--json", action="store_true", help="Emit JSON output for Agent consumption.")
+    args = parser.parse_args()
+
+    repo_root = SCRIPTS_DIR.parent
+
+    if args.scope == "links":
+        matches = filter_items(
+            load_all_items(repo_root),
+            soc=args.soc,
+            strict_soc=args.strict_soc,
+            include_ref=args.include_ref,
+            topic=args.topic,
+            tier=args.tier,
+            item_type=args.item_type,
+            keyword=args.keyword,
+        )
+        if args.json:
+            print(json.dumps(matches, ensure_ascii=False, indent=2))
+            return 0
+        _print_resources(matches)
+        return 0
+
+    if args.scope == "knowledge":
+        k_matches = filter_knowledge(
+            load_knowledge_sections(repo_root),
+            soc=args.soc,
+            strict_soc=args.strict_soc,
+            topic=args.topic,
+            keyword=args.keyword,
+        )
+        if args.json:
+            print(json.dumps(k_matches, ensure_ascii=False, indent=2))
+            return 0
+        _print_knowledge(k_matches)
+        return 0
+
+    k_matches = filter_knowledge(
+        load_knowledge_sections(repo_root),
+        soc=args.soc,
+        strict_soc=args.strict_soc,
+        topic=args.topic,
+        keyword=args.keyword,
+    )
+    r_matches = filter_items(
+        load_all_items(repo_root),
+        soc=args.soc,
+        strict_soc=args.strict_soc,
+        include_ref=args.include_ref,
+        topic=args.topic,
+        tier=args.tier,
+        item_type=args.item_type,
+        keyword=args.keyword,
+    )
+    if args.json:
+        print(json.dumps({"knowledge": k_matches, "resources": r_matches}, ensure_ascii=False, indent=2))
+        return 0
+    _print_knowledge(k_matches)
+    _print_resources(r_matches)
     return 0
 
 

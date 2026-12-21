@@ -5,12 +5,16 @@ on:
     branches: [main]
     paths:
       - "data/**"
+      - "knowledge/**"
       - "scripts/build_readme.py"
+      - "scripts/query_hub.py"
       - "README.md"
   pull_request:
     paths:
       - "data/**"
+      - "knowledge/**"
       - "scripts/build_readme.py"
+      - "scripts/query_hub.py"
       - "README.md"
 
 jobs:
@@ -21,7 +25,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Validate YAML schemas and README sync
+      - name: Validate YAML schemas, knowledge docs, and README sync
         run: python scripts/build_readme.py --check
       - name: Smoke test query CLI
-        run: python scripts/query_hub.py --tier S --json > /dev/null
+        run: |
+          python scripts/query_hub.py --tier S --json > /dev/null
+          python scripts/query_hub.py --scope knowledge --keyword "bank conflict" --json > /dev/null
+          python scripts/query_hub.py --scope all --soc Atlas-A5 --include-ref --json > /dev/null
