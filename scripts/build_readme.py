@@ -20,6 +20,7 @@ DATA_ORDER = [
     "papers.yaml",
     "deep_dives.yaml",
 ]
+VERIFIED_REDLINES_FILE = "verified_redlines.yaml"
 EMPIRICAL_SKILLS_FILE = "empirical_skills.yaml"
 HARDWARE_BASELINES_FILE = "hardware_baselines.yaml"
 TUNING_TRACES_FILE = "tuning_traces.yaml"
@@ -84,12 +85,30 @@ REQUIRED_TRACE_FIELDS = (
     "verified_at",
     "source",
 )
-ALLOWED_SKILL_KINDS = {"verified", "taboo"}
+ALLOWED_SKILL_KINDS = {"verified", "anti_pattern"}
+REQUIRED_REDLINE_FIELDS = (
+    "id",
+    "title",
+    "redline_class",
+    "permanence",
+    "soc",
+    "cann",
+    "trigger_condition",
+    "prohibited_action",
+    "safe_alternative",
+    "evidence",
+    "detection_cmd",
+    "verified_at",
+    "source",
+)
+ALLOWED_REDLINE_CLASSES = {"compiler_bug_wa", "precision_wa", "deadlock_hang", "illegal_access_oom", "isa_incompatible"}
+ALLOWED_PERMANENCE = {"version_bug", "hw_isa_law"}
+REDLINE_CLASS_ORDER = {"compiler_bug_wa": 0, "isa_incompatible": 1, "deadlock_hang": 2, "illegal_access_oom": 3, "precision_wa": 4}
 ALLOWED_EVIDENCE_GRADES = {"L1", "L2", "L3"}
 ALLOWED_REVERIFY = {"minor", "major"}
 GRADE_ORDER = {"L1": 0, "L2": 1, "L3": 2}
 TIER_ORDER = {"S": 0, "A": 1}
-KIND_ORDER = {"taboo": 0, "verified": 1}
+KIND_ORDER = {"anti_pattern": 0, "verified": 1}
 
 
 def _strip_inline_comment(text: str) -> str:
@@ -249,6 +268,33 @@ def validate_empirical_skills(doc: dict[str, Any], filename: str) -> None:
                 raise ValueError(f"{filename}: item #{idx} '{str_field}' must be a non-empty string")
 
 
+def validate_verified_redlines(doc: dict[str, Any], filename: str) -> None:
+    if not isinstance(doc.get("section"), str) or not doc["section"].strip():
+        raise ValueError(f"{filename}: missing non-empty 'section'")
+    items = doc.get("items")
+    if not isinstance(items, list) or not items:
+        raise ValueError(f"{filename}: 'items' must be a non-empty list")
+    seen_ids: set[str] = set()
+    for idx, item in enumerate(items, start=1):
+        for field in REQUIRED_REDLINE_FIELDS:
+            if field not in item:
+                raise ValueError(f"{filename}: item #{idx} missing required field '{field}'")
+        rid = str(item["id"]).strip()
+        if not rid or rid in seen_ids:
+            raise ValueError(f"{filename}: invalid or duplicate redline id {rid!r}")
+        seen_ids.add(rid)
+        if item["redline_class"] not in ALLOWED_REDLINE_CLASSES:
+            raise ValueError(f"{filename}: item #{idx} has invalid redline_class {item['redline_class']!r}")
+        if item["permanence"] not in ALLOWED_PERMANENCE:
+            raise ValueError(f"{filename}: item #{idx} has invalid permanence {item['permanence']!r}")
+        if item["permanence"] == "version_bug":
+            cann_val = str(item["cann"]).strip().lower()
+            if "+" in cann_val or cann_val == "generic":
+                raise ValueError(f"{filename}: version_bug {rid} must pin an exact CANN version, got {item['cann']!r}")
+        if not isinstance(item["soc"], list) or not item["soc"]:
+            raise ValueError(f"{filename}: item #{idx} 'soc' must be a non-empty list")
+
+
 def validate_hardware_baselines(doc: dict[str, Any], filename: str) -> None:
     if not isinstance(doc.get("section"), str) or not doc["section"].strip():
         raise ValueError(f"{filename}: missing non-empty 'section'")
@@ -303,6 +349,22 @@ def _render_skill_table(items: list[dict[str, Any]]) -> list[str]:
     return rows
 
 
+def _render_redline_table(items: list[dict[str, Any]]) -> list[str]:
+    rows = [
+        "| ID | 类别 / 性质 | 硬件 / CANN | 禁止动作 | 安全替代方案 | 证据与检测 |",
+        "| :--- | :---: | :--- | :--- | :--- | :--- |",
+    ]
+    for it in sorted(items, key=lambda x: (REDLINE_CLASS_ORDER[x["redline_class"]], x["id"])):
+        env = ", ".join(f"`{s}`" for s in it["soc"]) + f"<br>CANN `{it['cann']}` · `{it['verified_at']}`"
+        perm = "`version_bug`" if it["permanence"] == "version_bug" else "`hw_isa_law`"
+        rows.append(
+            f"| `{it['id']}` | `{it['redline_class']}`<br>{perm} | {env} | "
+            f"**{_esc_md(it['title'])}**：{_esc_md(it['prohibited_action'])} | "
+            f"{_esc_md(it['safe_alternative'])} | {_esc_md(it['evidence'])}<br>检测：`{_esc_md(it['detection_cmd'])}` |"
+        )
+    return rows
+
+
 def _render_hardware_table(items: list[dict[str, Any]]) -> list[str]:
     rows = [
         "| SKU | AIC / AIV | UB(物理/安全) / L1 | L1 I-Cache | HBM 参考 BW | Cube / Vec 峰值 | 空核底噪 | 复核 |",
@@ -347,6 +409,7 @@ def render_readme(
     skills_doc: dict[str, Any] | None = None,
     hw_doc: dict[str, Any] | None = None,
     traces_doc: dict[str, Any] | None = None,
+    redlines_doc: dict[str, Any] | None = None,
 ) -> str:
     all_items = [item for _, doc in sections for item in doc["items"]]
     total_items = len(all_items)
@@ -360,8 +423,9 @@ def render_readme(
         "",
         f"当前共收录 **{total_items}** 条已核验外部链接（**Tier S 核心首选：{tier_s}** ｜ **Tier A 重要参考：{tier_a}**），"
         f"**{len(skills_doc['items']) if skills_doc else 0}** 条实战实证 **Kernel Skill 三元组 `σ=(c,s,e)`**（"
-        f"`TABOO`={sum(1 for x in (skills_doc['items'] if skills_doc else []) if x['kind']=='taboo')} ｜ "
-        f"`VERIFIED`={sum(1 for x in (skills_doc['items'] if skills_doc else []) if x['kind']=='verified')}），"
+        f"`VERIFIED`={sum(1 for x in (skills_doc['items'] if skills_doc else []) if x['kind']=='verified')} ｜ "
+        f"`ANTI_PATTERN`={sum(1 for x in (skills_doc['items'] if skills_doc else []) if x['kind']=='anti_pattern')}），"
+        f"**{len(redlines_doc['items']) if redlines_doc else 0}** 条**已证实绝对红线**（零性能建议混入），"
         f"并配套 **{len(KNOWLEDGE_DOCS)}** 篇本地离线技术参考与 Meta-Skill 文档。新增/剔除准则与硬件隔离规范见 [CONTRIBUTING.md](CONTRIBUTING.md)。",
         "",
         "## 本地离线参考知识与检索入口",
@@ -378,7 +442,8 @@ def render_readme(
         "  - 查外部索引：`python scripts/query_hub.py --soc Atlas-A2 --topic mla --include-ref`",
         "  - 查本地离线手册：`python scripts/query_hub.py --scope knowledge --keyword \"skip-scale\"`",
         "  - 联合检索（JSON）：`python scripts/query_hub.py --scope all --soc Atlas-A5 --keyword \"DeepEP\" --json`",
-        "  - 查版本绑定禁忌红线：`python scripts/query_hub.py --skills --soc Atlas-A2 --cann 9.1.0 --kind taboo --json`",
+        "  - **改码前必查绝对红线**：`python scripts/query_hub.py --redlines --soc Atlas-A2 --cann 9.1.0 --json`",
+        "  - 查性能反模式实例：`python scripts/query_hub.py --skills --kind anti_pattern --json`",
         "  - 查实战正向实证：`python scripts/query_hub.py --skills --keyword \"32 KiB\" --json`",
         "  - 查 L1 硬实证 / 硬件基线 / 演进轨迹：`python scripts/query_hub.py --skills --grade L1 --json` ｜ `--hardware --soc 910B4` ｜ `--traces --soc Atlas-A5`",
         "  - 防过时与完整性门禁：`python scripts/check_freshness.py --offline`（线上加 `--json` 同步检测 HTTP 与 GitHub 活跃度）",
@@ -398,11 +463,17 @@ def render_readme(
     ])
 
     nav_idx = 1
+    if redlines_doc:
+        rl_items = redlines_doc["items"]
+        vbug = sum(1 for x in rl_items if x["permanence"] == "version_bug")
+        hlaw = sum(1 for x in rl_items if x["permanence"] == "hw_isa_law")
+        lines.append(f"{nav_idx}. **{redlines_doc['section']}**（`{len(rl_items)}` 条：`hw_isa_law`=`{hlaw}` / `version_bug`=`{vbug}`）— 数据源：[`data/{VERIFIED_REDLINES_FILE}`](data/{VERIFIED_REDLINES_FILE})")
+        nav_idx += 1
     if skills_doc:
         s_items = skills_doc["items"]
-        s_taboo = sum(1 for x in s_items if x["kind"] == "taboo")
+        s_anti = sum(1 for x in s_items if x["kind"] == "anti_pattern")
         s_ver = sum(1 for x in s_items if x["kind"] == "verified")
-        lines.append(f"{nav_idx}. **{skills_doc['section']}**（`{len(s_items)}` 条：`TABOO`=`{s_taboo}` / `VERIFIED`=`{s_ver}`）— 数据源：[`data/{EMPIRICAL_SKILLS_FILE}`](data/{EMPIRICAL_SKILLS_FILE})")
+        lines.append(f"{nav_idx}. **{skills_doc['section']}**（`{len(s_items)}` 条：`VERIFIED`=`{s_ver}` / `ANTI_PATTERN`=`{s_anti}`）— 数据源：[`data/{EMPIRICAL_SKILLS_FILE}`](data/{EMPIRICAL_SKILLS_FILE})")
         nav_idx += 1
 
     for fname, doc in sections:
@@ -411,6 +482,19 @@ def render_readme(
         ac = sum(1 for x in items if x["tier"] == "A")
         lines.append(f"{nav_idx}. **{doc['section']}**（`{len(items)}` 条：S=`{sc}` / A=`{ac}`）— 数据源：[`data/{fname}`](data/{fname})")
         nav_idx += 1
+
+    if redlines_doc:
+        lines.extend([
+            "",
+            "---",
+            "",
+            f"## {redlines_doc['section']}",
+            "",
+            f"> {redlines_doc['description']}（数据源：[`data/{VERIFIED_REDLINES_FILE}`](data/{VERIFIED_REDLINES_FILE})）",
+            "",
+        ])
+        lines.extend(_render_redline_table(redlines_doc["items"]))
+        lines.append("")
 
     if hw_doc:
         lines.extend([
@@ -438,7 +522,7 @@ def render_readme(
 
     if skills_doc:
         s_items = skills_doc["items"]
-        taboo_items = [x for x in s_items if x["kind"] == "taboo"]
+        anti_items = [x for x in s_items if x["kind"] == "anti_pattern"]
         verified_items = [x for x in s_items if x["kind"] == "verified"]
         lines.extend([
             "",
@@ -448,10 +532,10 @@ def render_readme(
             "",
             f"> {skills_doc['description']}（数据源：[`data/{EMPIRICAL_SKILLS_FILE}`](data/{EMPIRICAL_SKILLS_FILE}) ｜ 元规则：[`knowledge/meta_skills.md`](knowledge/meta_skills.md)）",
             "",
-            "### 禁忌红线（`TABOO` — 触发即 WA / 死锁 / 严重退化）",
+            "### 性能反模式实例（`ANTI_PATTERN` — 特定工况变慢/测不准，非绝对红线）",
             "",
         ])
-        lines.extend(_render_skill_table(taboo_items))
+        lines.extend(_render_skill_table(anti_items))
         lines.extend([
             "",
             "### 正向实证经验（`VERIFIED` — 附带量化收益与机理）",
@@ -538,7 +622,13 @@ def build_from_dir(repo_root: Path) -> str:
         tr_doc = load_yaml_text(tr_path.read_text(encoding="utf-8"), TUNING_TRACES_FILE)
         validate_tuning_traces(tr_doc, TUNING_TRACES_FILE)
 
-    return render_readme(sections, skills_doc, hw_doc, tr_doc)
+    rl_path = repo_root / "data" / VERIFIED_REDLINES_FILE
+    redlines_doc: dict[str, Any] | None = None
+    if rl_path.exists():
+        redlines_doc = load_yaml_text(rl_path.read_text(encoding="utf-8"), VERIFIED_REDLINES_FILE)
+        validate_verified_redlines(redlines_doc, VERIFIED_REDLINES_FILE)
+
+    return render_readme(sections, skills_doc, hw_doc, tr_doc, redlines_doc)
 
 
 def main() -> int:

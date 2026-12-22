@@ -1,26 +1,9 @@
 section: "实战实证经验库：Kernel Skill 三元组 σ = (c, s, e)"
-description: "每条经验严格按 σ = (适用条件 c, 策略/禁忌 s, 实测正反例证据 e) 记录，并附带证据等级（L1 带数字实测 / L2 官方量化 / L3 经验法则）、复核日期 verified_at 与已测 CANN 版本列表。"
+description: "纯性能实证实例库（与 data/verified_redlines.yaml 绝对红线彻底物理隔离）：记录 verified 正向提速案例与 anti_pattern 性能反模式（特定工况变慢/测不准，非必炸红线），均含证据等级与复核日期。"
 items:
-  - id: "KS-COMP-001"
-    title: "CANN 9.1.0 设备端冷路径严禁加 __attribute__((noinline))"
-    kind: "taboo"
-    tier: "S"
-    evidence_grade: "L1"
-    soc: ["910B", "Atlas-A2"]
-    cann: "9.1.0"
-    cann_tested: ["9.1.0"]
-    reverify_on_upgrade: "minor"
-    verified_at: "2026-12"
-    op_class: ["all"]
-    condition: "CANN 9.1.0，Ascend 910B / Atlas A2，使用 BiSheng 编译器编译设备端 Ascend C Kernel，试图通过给冷路径函数加 __attribute__((noinline)) 减小 .o 体积或内联膨胀"
-    strategy: "严禁在设备端冷路径函数上添加 __attribute__((noinline))；若需控制 .o 体积，改为精简模板槽位、合并重复逻辑或拆分 TilingKey 分派"
-    evidence: "反例：v37/v38 在设备端冷路径添加 __attribute__((noinline)) 后触发 CANN 9.1.0 编译器 Bug，本地部分用例易漏检，导致线上判题 WA 0 分；移除后恢复正常（锁定于 CANN 9.1.0）"
-    source: "field-tuning"
-    added_at: "2026-12"
-
   - id: "KS-A5-1C1V-001"
     title: "Ascend 950 稀疏 Attention / 量化解码严禁强用 1C1V 省核"
-    kind: "taboo"
+    kind: "anti_pattern"
     tier: "S"
     evidence_grade: "L1"
     soc: ["Ascend-950", "Atlas-A5"]
@@ -37,7 +20,7 @@ items:
 
   - id: "KS-A5-BIU-001"
     title: "Ascend 950 稀疏 KV 严禁直接从 GM 搬向 L1 并期望随路合并"
-    kind: "taboo"
+    kind: "anti_pattern"
     tier: "S"
     evidence_grade: "L1"
     soc: ["Ascend-950", "Atlas-A5"]
@@ -54,7 +37,7 @@ items:
 
   - id: "KS-A5-ACCUM-001"
     title: "Ascend 950 FlashAttention 严禁把 Rescale Accumulator 常驻 L0C 并回乘单位阵"
-    kind: "taboo"
+    kind: "anti_pattern"
     tier: "S"
     evidence_grade: "L1"
     soc: ["Ascend-950", "Atlas-A5"]
@@ -71,7 +54,7 @@ items:
 
   - id: "KS-PROF-001"
     title: "Profiling 同名 OP Type 混叠统计与 WAIT_ANCHOR 假热点误归因"
-    kind: "taboo"
+    kind: "anti_pattern"
     tier: "S"
     evidence_grade: "L2"
     soc: ["generic"]
@@ -88,7 +71,7 @@ items:
 
   - id: "KS-UB-001"
     title: "盲目开启 Double Buffer 导致单次 Tile 碎裂远低于 16 KiB"
-    kind: "taboo"
+    kind: "anti_pattern"
     tier: "S"
     evidence_grade: "L3"
     soc: ["910B", "Atlas-A2", "Atlas-A3"]
@@ -103,26 +86,9 @@ items:
     source: "Ascend/agent-skills"
     added_at: "2026-12"
 
-  - id: "KS-VEC-002"
-    title: "ReduceSum / ReduceMax 复用源 LocalTensor 未备份导致源数据覆写"
-    kind: "taboo"
-    tier: "S"
-    evidence_grade: "L3"
-    soc: ["910B", "Atlas-A2", "Atlas-A3"]
-    cann: "8.0+ / 9.0+"
-    cann_tested: ["8.x", "9.0+"]
-    reverify_on_upgrade: "minor"
-    verified_at: "2026-12"
-    op_class: ["vector", "reduction"]
-    condition: "Softmax / LayerNorm / RMSNorm 等算子调用 Ascend C ReduceSum 或 ReduceMax 后，后续计算仍需继续读取原始输入 LocalTensor"
-    strategy: "若后续需要复用源 LocalTensor，归约前必须先用 Adds(backup, src, 0.0f, len) 拷贝备份，或将归约安排在源张量的最后一次使用之后"
-    evidence: "反例：部分归约指令在执行过程中直接改写源 LocalTensor 内容，后续 Sub/Mul/Div 读到被破坏的数据导致系统性精度 WA"
-    source: "Ascend/agent-skills"
-    added_at: "2026-12"
-
   - id: "KS-SYNC-001"
     title: "Mix 融合核默认误用同步 Iterate<true>() 引发每次迭代核间阻塞"
-    kind: "taboo"
+    kind: "anti_pattern"
     tier: "S"
     evidence_grade: "L3"
     soc: ["910B", "Atlas-A2", "Atlas-A3"]
@@ -134,23 +100,6 @@ items:
     condition: "Atlas A2/A3 分离架构 Mix 融合算子（1 AIC 配对 2 AIV），循环调用 Matmul 高阶 API Iterate 进行多轮分块计算"
     strategy: "默认首选异步 mm.template Iterate<false>()（仅首次迭代发核间同步），配合双块环形 Workspace + CrossCoreSetFlag/CrossCoreWaitFlag 及 GetSubBlockIdx() 均分两个 AIV；仅在防地址踩踏且实测必需时回退 <true>"
     evidence: "反例：同步 Iterate<true>() 每次迭代都在 AIC 与 AIV 间往返发同步消息，导致 trace.json 出现高频锯齿状气泡、重叠因子显著偏低"
-    source: "Ascend/agent-skills"
-    added_at: "2026-12"
-
-  - id: "KS-API-001"
-    title: "混淆 GM 偏移（元素）、DataCopyParams（32B Block）与 DataCopyExtParams（Byte）单位"
-    kind: "taboo"
-    tier: "A"
-    evidence_grade: "L3"
-    soc: ["910B", "Atlas-A2", "Atlas-A3"]
-    cann: "8.0+ / 9.0+"
-    cann_tested: ["8.x", "9.0+"]
-    reverify_on_upgrade: "major"
-    verified_at: "2026-12"
-    op_class: ["all"]
-    condition: "手写 GlobalTensor 切片偏移、普通 DataCopy 与非对齐 DataCopyPad 搬运代码时"
-    strategy: "严格区分三套单位：xGm[offset] 与 Vector API 长度使用元素个数；DataCopyParams 使用 32B Block 数；DataCopyExtParams 使用 Byte；非 32B 对齐尾块统一走 DataCopyPad"
-    evidence: "反例：混用单位会导致周期性/条纹状精度错误、尾部截断或 GM/UB 越界（可用 torch.arange 与 mssanitizer --tool=memcheck 快速定界）"
     source: "Ascend/agent-skills"
     added_at: "2026-12"
 

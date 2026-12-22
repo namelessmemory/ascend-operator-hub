@@ -81,7 +81,7 @@ python scripts/query_hub.py --scope all --soc Atlas-A5 --json
 ```yaml
   - id: "KS-AREA-001"
     title: "简短标题"
-    kind: "taboo"                 # 允许值: verified | taboo
+    kind: "anti_pattern"          # 允许值: verified | anti_pattern（绝对红线请写入 data/verified_redlines.yaml）
     tier: "S"                     # 允许值: S | A
     soc: ["910B", "Atlas-A2"]
     cann: "9.1.0"                 # 禁忌红线务必精确锁定版本号（如 "9.1.0"）

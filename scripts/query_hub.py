@@ -34,7 +34,9 @@ from build_readme import (
     HARDWARE_BASELINES_FILE,
     KIND_ORDER,
     TIER_ORDER,
+    REDLINE_CLASS_ORDER,
     TUNING_TRACES_FILE,
+    VERIFIED_REDLINES_FILE,
     load_yaml_text,
 )  # noqa: E402
 
@@ -59,6 +61,63 @@ KNOWLEDGE_SOC_TERMS: dict[str, tuple[str, ...]] = {
     "atlas-a5": ("atlas-a5", "atlas a5", "ascend-950", "ascend 950", "950dt", "950pr", "950", "a5"),
     "ascend-950": ("atlas-a5", "atlas a5", "ascend-950", "ascend 950", "950dt", "950pr", "950", "a5"),
 }
+
+
+def load_verified_redlines(repo_root: Path) -> list[dict[str, Any]]:
+    path = repo_root / "data" / VERIFIED_REDLINES_FILE
+    if not path.exists():
+        return []
+    doc = load_yaml_text(path.read_text(encoding="utf-8"), VERIFIED_REDLINES_FILE)
+    return list(doc.get("items", []))
+
+
+def filter_redlines(
+    records: list[dict[str, Any]],
+    *,
+    soc: str | None = None,
+    strict_soc: bool = False,
+    cann: str | None = None,
+    redline_class: str | None = None,
+    permanence: str | None = None,
+    keyword: str | None = None,
+) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    soc_q = soc.lower() if soc else None
+    rc_q = redline_class.lower() if redline_class else None
+    perm_q = permanence.lower() if permanence else None
+    kw_q = keyword.lower() if keyword else None
+    if soc_q:
+        allowed_socs = {soc_q} if (strict_soc or soc_q not in SOC_EQUIVALENTS) else (SOC_EQUIVALENTS[soc_q] | {"generic"})
+    else:
+        allowed_socs = set()
+    for item in records:
+        if soc_q and not any(s.lower() in allowed_socs for s in item.get("soc", [])):
+            continue
+        if cann and not cann_matches(str(item.get("cann", "")), cann):
+            continue
+        if rc_q and str(item.get("redline_class", "")).lower() != rc_q:
+            continue
+        if perm_q and str(item.get("permanence", "")).lower() != perm_q:
+            continue
+        if kw_q and kw_q not in json.dumps(item, ensure_ascii=False).lower():
+            continue
+        out.append(item)
+    out.sort(key=lambda x: (REDLINE_CLASS_ORDER.get(str(x.get("redline_class", "")), 9), x.get("id", "")))
+    return out
+
+
+def _print_redlines(matches: list[dict[str, Any]]) -> None:
+    if not matches:
+        print("No matching verified redlines found.")
+        return
+    print(f"Found {len(matches)} verified absolute redline(s):\n")
+    for it in matches:
+        soc = ", ".join(it.get("soc", []))
+        print(f"[REDLINE] [{it['redline_class']}] [{it['permanence']}] {it['id']} — {it['title']}")
+        print(f"    Env:    {soc} | CANN {it['cann']} | verified: {it['verified_at']}")
+        print(f"    Forbid: {it['prohibited_action']}")
+        print(f"    Safe:   {it['safe_alternative']}")
+        print(f"    Detect: {it['detection_cmd']}\n")
 
 
 def load_hardware_baselines(repo_root: Path) -> list[dict[str, Any]]:
@@ -434,7 +493,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Query Ascend Operator Hub structured YAML datasets and local knowledge docs.")
     parser.add_argument(
         "--scope",
-        choices=["links", "knowledge", "skills", "hardware", "traces", "all"],
+        choices=["links", "knowledge", "redlines", "skills", "hardware", "traces", "all"],
         default="links",
         help="Search scope: 'links' (default), 'knowledge', 'skills', 'hardware', 'traces', or 'all'.",
     )
@@ -446,7 +505,10 @@ def main() -> int:
         action="store_true",
         help="Shorthand for --scope skills (query sigma=(c,s,e) empirical Kernel Skill triples).",
     )
-    parser.add_argument("--kind", choices=["verified", "taboo", "VERIFIED", "TABOO"], help="Skills mode: filter by rule kind (verified or taboo).")
+    parser.add_argument("--redlines", action="store_true", help="Shorthand for --scope redlines (query verified absolute redlines).")
+    parser.add_argument("--redline-class", dest="redline_class", help="Redlines mode: filter by redline_class (compiler_bug_wa, precision_wa, deadlock_hang, illegal_access_oom, isa_incompatible).")
+    parser.add_argument("--permanence", choices=["version_bug", "hw_isa_law"], help="Redlines mode: filter by permanence.")
+    parser.add_argument("--kind", choices=["verified", "anti_pattern", "VERIFIED", "ANTI_PATTERN"], help="Skills mode: filter by rule kind (verified or anti_pattern).")
     parser.add_argument("--cann", help="Skills mode: filter by CANN version (e.g. 9.1.0, supports exact, '+' major ranges, and generic).")
     parser.add_argument("--op-class", dest="op_class", help="Skills mode: filter by operator class (matches op_class or 'all').")
     parser.add_argument(
@@ -474,7 +536,9 @@ def main() -> int:
     args = parser.parse_args()
 
     repo_root = SCRIPTS_DIR.parent
-    if args.skills:
+    if args.redlines:
+        effective_scope = "redlines"
+    elif args.skills:
         effective_scope = "skills"
     elif args.hardware:
         effective_scope = "hardware"
@@ -482,6 +546,22 @@ def main() -> int:
         effective_scope = "traces"
     else:
         effective_scope = args.scope
+
+    if effective_scope == "redlines":
+        rl_matches = filter_redlines(
+            load_verified_redlines(repo_root),
+            soc=args.soc,
+            strict_soc=args.strict_soc,
+            cann=args.cann,
+            redline_class=args.redline_class,
+            permanence=args.permanence,
+            keyword=args.keyword,
+        )
+        if args.json:
+            print(json.dumps(rl_matches, ensure_ascii=False, indent=2))
+            return 0
+        _print_redlines(rl_matches)
+        return 0
 
     if effective_scope == "skills":
         s_matches = filter_skills(
@@ -577,11 +657,21 @@ def main() -> int:
         tier=args.tier,
         keyword=args.keyword,
     )
+    rl_matches = filter_redlines(
+        load_verified_redlines(repo_root),
+        soc=args.soc,
+        strict_soc=args.strict_soc,
+        cann=args.cann,
+        redline_class=args.redline_class,
+        permanence=args.permanence,
+        keyword=args.keyword,
+    )
     h_matches = filter_generic_records(load_hardware_baselines(repo_root), soc=args.soc, strict_soc=args.strict_soc, keyword=args.keyword)
     t_matches = filter_generic_records(load_tuning_traces(repo_root), soc=args.soc, strict_soc=args.strict_soc, keyword=args.keyword)
     if args.json:
-        print(json.dumps({"knowledge": k_matches, "skills": s_matches, "hardware": h_matches, "traces": t_matches, "resources": r_matches}, ensure_ascii=False, indent=2))
+        print(json.dumps({"redlines": rl_matches, "knowledge": k_matches, "skills": s_matches, "hardware": h_matches, "traces": t_matches, "resources": r_matches}, ensure_ascii=False, indent=2))
         return 0
+    _print_redlines(rl_matches)
     _print_knowledge(k_matches)
     _print_skills(s_matches)
     _print_resources(r_matches)

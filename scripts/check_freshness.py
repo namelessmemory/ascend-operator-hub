@@ -33,11 +33,13 @@ from build_readme import (  # noqa: E402
     EMPIRICAL_SKILLS_FILE,
     HARDWARE_BASELINES_FILE,
     TUNING_TRACES_FILE,
+    VERIFIED_REDLINES_FILE,
     load_yaml_text,
     validate_doc,
     validate_empirical_skills,
     validate_hardware_baselines,
     validate_tuning_traces,
+    validate_verified_redlines,
 )
 
 
@@ -106,12 +108,18 @@ def main() -> int:
     sk_doc = load_yaml_text((repo_root / "data" / EMPIRICAL_SKILLS_FILE).read_text(encoding="utf-8"), EMPIRICAL_SKILLS_FILE)
     validate_empirical_skills(sk_doc, EMPIRICAL_SKILLS_FILE)
 
+    rl_doc = load_yaml_text((repo_root / "data" / VERIFIED_REDLINES_FILE).read_text(encoding="utf-8"), VERIFIED_REDLINES_FILE)
+    validate_verified_redlines(rl_doc, VERIFIED_REDLINES_FILE)
+
     for it in sk_doc["items"]:
         age = _age_days_ym(it["verified_at"], today)
         if age > args.max_skill_age_days:
             warnings.append(f"STALE_SKILL: {it['id']} verified_at={it['verified_at']} ({age}d > {args.max_skill_age_days}d)")
-        if it["kind"] == "taboo" and it["reverify_on_upgrade"] == "minor" and "+" in it["cann"]:
-            warnings.append(f"BROAD_TABOO_PIN: {it['id']} uses broad cann={it['cann']!r} with minor reverify policy")
+    for it in rl_doc["items"]:
+        if it["permanence"] == "version_bug":
+            age = _age_days_ym(it["verified_at"], today)
+            if age > args.max_skill_age_days:
+                warnings.append(f"STALE_VERSION_BUG_REDLINE: {it['id']} cann={it['cann']} verified_at={it['verified_at']} ({age}d)")
 
     http_results: list[dict[str, Any]] = []
     repo_results: list[dict[str, Any]] = []
@@ -140,6 +148,7 @@ def main() -> int:
         "offline": args.offline,
         "checked_date": today.isoformat(),
         "url_count": len(urls),
+        "redline_count": len(rl_doc["items"]),
         "skill_count": len(sk_doc["items"]),
         "hardware_sku_count": len(hw_doc["items"]),
         "trace_count": len(tr_doc["items"]),
@@ -154,7 +163,7 @@ def main() -> int:
         print(json.dumps(report, ensure_ascii=False, indent=2))
     else:
         print(f"Freshness check ({'offline' if args.offline else 'online'}): ok={report['ok']}")
-        print(f"  Datasets: urls={report['url_count']}, skills={report['skill_count']}, hardware_skus={report['hardware_sku_count']}, traces={report['trace_count']}")
+        print(f"  Datasets: redlines={report['redline_count']}, urls={report['url_count']}, skills={report['skill_count']}, hardware_skus={report['hardware_sku_count']}, traces={report['trace_count']}")
         if http_results:
             ok_http = sum(1 for x in http_results if x["ok"])
             print(f"  HTTP 2xx/3xx: {ok_http}/{len(http_results)}")

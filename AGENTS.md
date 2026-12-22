@@ -13,6 +13,7 @@ Consult these concise manuals when looking up hardware constraints, optimization
 - [`knowledge/attention_mla_fusion.md`](knowledge/attention_mla_fusion.md) — Asymmetric AIC/AIV overlap, Online Softmax & skip-scale on UB, 1C2V vs 1C1V trade-offs, MLA/DSA sparse attention, and end-to-end fusion.
 - [`knowledge/moe_comm_and_quant.md`](knowledge/moe_comm_and_quant.md) — MoE EP comm-compute overlap (`MC2` on A2/A3 vs `HCOMM`/`UBMEM`/`URMA` on A5) and low-bit quantization (`W4A16`, `FP8`, `HiF8`, `MXFP8`, `MXFP4`).
 - [`knowledge/meta_skills.md`](knowledge/meta_skills.md) — Empirical tuning discipline (`MS-01`~`MS-07`): `.o < 32 KiB` gate, 2-round no-gain architecture leap, every-3-versions subtraction ablation, version-pinned taboo promotion.
+- [`data/verified_redlines.yaml`](data/verified_redlines.yaml) — **Verified Absolute Redlines** (`RL-*`, `hw_isa_law` & exact-pinned `version_bug`; ZERO performance heuristics mixed in).
 - [`data/empirical_skills.yaml`](data/empirical_skills.yaml) — Quantified Kernel Skill triples `σ = (c, s, e)` (`TABOO` redlines & `VERIFIED` positive rules with SoC/CANN version bounds).
 - [`data/hardware_baselines.yaml`](data/hardware_baselines.yaml) — Machine-readable SKU ceiling baselines (`910B1/B2/B3/B4`, `910C`, `Ascend 950`: cores, SRAM, I-Cache, BW, launch floor).
 - [`data/tuning_traces.yaml`](data/tuning_traces.yaml) — Real multi-step ablation traces (`TRACE-FIELD-ICACHE-001`, `TRACE-A5-FLASHMLA-001`).
@@ -29,7 +30,8 @@ Use `scripts/query_hub.py` instead of scanning raw files blindly:
 - Query local offline knowledge sections (`knowledge/*.md`):
   - `python scripts/query_hub.py --scope knowledge --keyword "bank conflict"`
 - Query empirical Kernel Skill triples `σ = (c, s, e)` (`--skills` is shorthand for `--scope skills`):
-  - `python scripts/query_hub.py --skills --soc Atlas-A2 --cann 9.1.0 --kind taboo --json`
+  - `python scripts/query_hub.py --redlines --soc Atlas-A2 --cann 9.1.0 --json`
+  - `python scripts/query_hub.py --skills --kind anti_pattern --json`
   - `python scripts/query_hub.py --skills --keyword "32 KiB" --json`
   - `python scripts/query_hub.py --skills --grade L1 --json`
   - `python scripts/query_hub.py --hardware --soc 910B4 --json`
