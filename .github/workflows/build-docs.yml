@@ -1,0 +1,43 @@
+name: Validate V8 Pure-Empirical Data & README Sync
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "data/**"
+      - "scripts/**"
+      - "AGENTS.md"
+      - "CONTRIBUTING.md"
+      - "README.md"
+      - ".github/workflows/build-docs.yml"
+  pull_request:
+    paths:
+      - "data/**"
+      - "scripts/**"
+      - "AGENTS.md"
+      - "CONTRIBUTING.md"
+      - "README.md"
+      - ".github/workflows/build-docs.yml"
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Validate pure-empirical schemas, whitelist, provenance, quantitative regex, and README sync
+        run: python scripts/build_readme.py --check
+      - name: Run negative gate self-tests (reject qualitative-only, bare URL, TBD, wildcard version_bug)
+        run: python scripts/build_readme.py --self-test
+      - name: Validate empirical freshness and limits (offline)
+        run: python scripts/check_freshness.py --offline --json
+      - name: Smoke test V8 query CLI
+        run: |
+          python scripts/query_hub.py --redlines --soc 910C --cann 8.2.RC1 --json > /dev/null
+          python scripts/query_hub.py --redlines --soc 910B --cann 9.2.1 --json > /dev/null
+          python scripts/query_hub.py --skills --kind anti_pattern --json > /dev/null
+          python scripts/query_hub.py --traces --soc 910C --json > /dev/null
+          python scripts/query_hub.py --limits --soc Ascend-950 --json > /dev/null
+          python scripts/query_hub.py --rules --json > /dev/null

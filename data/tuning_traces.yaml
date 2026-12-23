@@ -1,22 +1,25 @@
-section: "真机多步消融轨迹库（Empirical Tuning Traces）"
-description: "记录真实调优从基线到最终版本的逐步变更、保留收益与回滚失败项，供 Agent 复用演进策略与规避已知死路。"
+section: "公开真机多步消融轨迹库（Empirical Tuning Traces）"
+description: "记录真实开源调优从基线到最终版本的逐步变更、保留收益与回滚失败项，每条均为 public_verified 且含文件级溯源链接。"
 items:
-  - id: "TRACE-FIELD-ICACHE-001"
-    title: "现场实测：模板槽位收敛 + .o 压入 32 KiB L1 I-Cache 与 CANN 9.1.0 noinline 踩坑轨迹"
-    soc: ["910B", "Atlas-A2"]
-    cann_versions: ["9.1.0"]
-    op_class: ["generic", "icache", "dispatch"]
-    baseline: "7-slot 模板展开导致 .o 超出 32 KiB L1 I-Cache，调度与取指开销偏高"
-    final_result: "v36 将 .o 压缩至 22.2 KiB / 26.3 KiB (< 32 KiB)，效果立竿见影；确认 v37/v38 冷路径 noinline 为绝对红线"
+  - id: "TRACE-910C-LLAVA-001"
+    title: "Faster-LLaVA-Ascend（8x910C BF16）：18,769.6 ms (8.7% MFU) -> 2,906.7 ms (56.52% MFU)"
+    provenance: "public_verified"
+    soc: ["910C", "Atlas-A3"]
+    cann_versions: ["8.5.1+"]
+    op_class: ["attention", "training", "fusion"]
+    baseline: "未修改 HF 基线：18,769.6 ms/step（8.7% MFU，32.34 GiB）；HF 4D mask 静默禁用 NPU FlashAttention"
+    final_result: "6.457x（2,906.7 ms，56.52% MFU）；CANN 8.5.1 达 2,744.1 ms（6.84x，59.25% MFU）；真实 mix665k 300 步 13,394.4 -> 3,170.9 ms（4.224x）"
     steps:
-      - "Step 1（保留）：模板槽位从 7-slot 收敛至 4-slot / 2-slot，减少二进制膨胀与分发开销"
-      - "Step 2（保留）：v36 将关键 kernel .o 体积压至 22.2 KiB / 26.3 KiB（< 32 KiB L1 I-Cache），立刻获得实测提速"
-      - "Step 3（回滚/红线）：v37/v38 尝试对设备端冷路径加 __attribute__((noinline))，在 CANN 9.1.0 触发编译器 Bug 导致线上 WA 0 分；已沉淀为 RL-COMP-001"
+      - "Step 1（保留）：消除 HF 4D attention mask，改用 Sequence Packing + TND varlen NPU FA（注意力 25x，消除 33%-50% padding 浪费）"
+      - "Step 2（保留）：融合 npu_rms_norm / npu_rotary_mul / npu_swiglu，修复 FSDP micro-batch no_sync 并均衡 rank 序列长度，初版达 3,537.5 ms（5.306x）"
+      - "Step 3（迭代验证）：Frozen Judge N1 持续推进至 2,906.7 ms（6.457x，56.52% MFU），CANN 8.5.1 达 2,744.1 ms（6.84x，59.25% MFU）"
+      - "Step 4（真实数据集复核）：llava_v1_5_mix665k.json 300 步配对 13,394.4 -> 3,170.9 ms（4.224x），50 步 Val Loss 0.833629 vs 0.833666"
     verified_at: "2026-12"
-    source: "field-tuning:v36-v38"
+    source: "https://github.com/DAGroup-PKU/ResearchBoost-Agent/blob/ascend/Faster-LLaVA-Ascend/README.md"
 
   - id: "TRACE-A5-FLASHMLA-001"
     title: "DeepSeek FlashMLA：Ascend 950（A5）DSA Prefill 95% / Decoding 83% 演进轨迹"
+    provenance: "public_verified"
     soc: ["Ascend-950", "Atlas-A5"]
     cann_versions: ["9.2+"]
     op_class: ["attention", "mla", "prefill", "decode"]
@@ -32,6 +35,7 @@ items:
 
   - id: "TRACE-A3-BMMS-001"
     title: "BatchMatmul+MaxSum（Atlas-A3）多日分桶消融与反例回滚轨迹"
+    provenance: "public_verified"
     soc: ["910C", "Atlas-A3"]
     cann_versions: ["9.0.0"]
     op_class: ["matmul", "cube", "splitk"]
@@ -48,6 +52,7 @@ items:
 
   - id: "TRACE-910B3-SINKHORN-001"
     title: "mhc_sinkhorn（910B3）标量 3,048.97 µs -> 向量 28.16 µs 与跨步 DMA/屏障证伪轨迹"
+    provenance: "public_verified"
     soc: ["910B3", "Atlas-A2"]
     cann_versions: ["9.0.0"]
     op_class: ["sinkhorn", "vector", "dma"]
@@ -62,6 +67,7 @@ items:
 
   - id: "TRACE-910C-FLASHQSA-001"
     title: "Flash-QSA（910C）消除 64K Prefill TIMEOUT 并实现 8-NPU Decode 3.29x 加速轨迹"
+    provenance: "public_verified"
     soc: ["910C", "Atlas-A3"]
     cann_versions: ["8.2.RC1"]
     op_class: ["attention", "prefill", "decode"]

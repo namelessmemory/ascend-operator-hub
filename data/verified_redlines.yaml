@@ -1,24 +1,11 @@
-section: "已证实的绝对红线库（Verified Empirical Redlines）"
-description: "仅收录经真机实测或开源/线上日志证实的编译器 Bug、精度 WA、越界/OOM/超时与通信死锁红线；version_bug 精确锁定 CANN 版本，hw_isa_law 标明硬触发边界。"
+section: "已证实的昇腾实测红线库（Verified Empirical Redlines）"
+description: "仅收录昇腾特有、且具备公开可复核文件级溯源链接的编译器/API/精度/图编译/通信/超时红线；不含通用异构编程常识或无公开日志样例。"
 items:
-  - id: "RL-COMP-001"
-    title: "CANN 9.1.0 设备端冷路径加 __attribute__((noinline)) 触发编译器 Bug 导致线上 WA 0 分"
-    redline_class: "compiler_bug_wa"
-    permanence: "version_bug"
-    soc: ["910B", "Atlas-A2"]
-    cann_affected: ["9.1.0"]
-    symptom: "本地可能通过或难复现，提交线上评测直接 WA 0 分（v37/v38 连续复现）"
-    trigger_condition: "CANN 9.1.0 BiSheng 编译环境下，对 Ascend C 设备端冷路径函数显式标注 __attribute__((noinline))"
-    forbidden_action: "在设备端冷路径函数上添加 __attribute__((noinline))"
-    safe_alternative: "移除设备端冷路径的 __attribute__((noinline))，通过精简模板槽位（7-slot -> 4-slot / 2-slot）控制 .o 体积 < 32 KiB L1 I-Cache"
-    repro_evidence: "field-tuning v37/v38 两次线上均 WA 0 分；移除该属性后恢复正常（v36 .o 压至 22.2 KiB / 26.3 KiB 生效）"
-    verified_at: "2026-12"
-    source: "field-tuning:v37-v38"
-
   - id: "RL-API-001"
     title: "Ascend C Matmul API 在 K > 65535 时内部 Tiling 字段截断"
     redline_class: "illegal_access_oom"
     permanence: "hw_isa_law"
+    provenance: "public_verified"
     soc: ["910C", "Atlas-A3"]
     cann_affected: ["9.0.0+"]
     symptom: "当 K >= 65536（如 65536、65537）时直接走 Matmul API 触发内部 Tiling 参数截断，产生错误结果或运行异常"
@@ -33,6 +20,7 @@ items:
     title: "向量硬件 FP32 除法 + CAST_RINT 在半整数 (.5) 边界与精确 round-to-even 不一致"
     redline_class: "precision_wa"
     permanence: "hw_isa_law"
+    provenance: "public_verified"
     soc: ["910C", "Atlas-A3"]
     cann_affected: ["9.0.0+"]
     symptom: "量化输出在接近半整数（.5）的边界点出现 1-ULP / bit 级不匹配，导致严格比对 WA"
@@ -43,24 +31,11 @@ items:
     verified_at: "2026-12"
     source: "https://github.com/HyosungSink/CANN-AscendC-optimization-Cases/blob/main/15-contest-quantmatmul-relu-quant-a3/docs/KERNEL_OPTIMIZATION_IF_ELSE.md"
 
-  - id: "RL-MEM-001"
-    title: "aclrtSynchronizeStream 之前释放 workspace / 补齐缓冲区导致异步核踩内存"
-    redline_class: "illegal_access_oom"
-    permanence: "hw_isa_law"
-    soc: ["910B", "910C", "Atlas-A2", "Atlas-A3"]
-    cann_affected: ["9.0.0+"]
-    symptom: "间歇性结果损坏、随机数值异常或非法访存错误"
-    trigger_condition: "Host 端使用 aclrtMalloc 分配 workspace 或 padding 后的 A/B 缓冲区，在异步 kernel Launch 后未等待流完成即调用 aclrtFree"
-    forbidden_action: "在 aclrtSynchronizeStream 完成前释放仍被 in-flight 异步核引用的 Device 缓冲"
-    safe_alternative: "确保 aclrtSynchronizeStream 完成后再释放临时缓冲，或由调用方托管生命周期 / 复用预分配工作区"
-    repro_evidence: "Atlas-A3 CANN 9.0.0 实测异步 Launch 后提前 aclrtFree workspace 与 padded A/B buffer 会损坏运行中核内存"
-    verified_at: "2026-12"
-    source: "https://github.com/HyosungSink/CANN-AscendC-optimization-Cases/blob/main/15-contest-quantmatmul-relu-quant-a3/docs/KERNEL_OPTIMIZATION_IF_ELSE.md"
-
   - id: "RL-GRAPH-001"
     title: "CANN 8.2.RC1 下 torchair 前反向联合构图会损坏 Rotary 梯度"
     redline_class: "precision_wa"
     permanence: "version_bug"
+    provenance: "public_verified"
     soc: ["910C", "Atlas-A3"]
     cann_affected: ["8.2.RC1"]
     symptom: "训练阶段前向可能正常，但启用 torchair fwd+bwd 构图后 rotary 反向梯度出现数值损坏"
@@ -75,6 +50,7 @@ items:
     title: "CANN 8.2.RC1 下 torch_npu 的 torch._foreach_copy_ 不递增 Tensor._version"
     redline_class: "precision_wa"
     permanence: "version_bug"
+    provenance: "public_verified"
     soc: ["910C", "Atlas-A3"]
     cann_affected: ["8.2.RC1"]
     symptom: "参数原地更新后 Tensor._version 未变，触发陈旧 autograd 或图缓存脏读导致静默精度错误"
@@ -89,6 +65,7 @@ items:
     title: "A2 上 dispatch_ffn_combine MC2 复用 A3 私有窗口布局或 CPU 占位 bias 会崩溃或读陈旧计数"
     redline_class: "illegal_access_oom"
     permanence: "hw_isa_law"
+    provenance: "public_verified"
     soc: ["910B", "910B2", "Atlas-A2"]
     cann_affected: ["9.0.0+"]
     symptom: "A2 运行期复用通信窗口读到陈旧计数（错误结果/越界），或 FakeTensor/FULL decode 图捕获在混合 NPU/CPU 节点处失败"
@@ -103,6 +80,7 @@ items:
     title: "64K Prefill 显式物化稠密布尔 Mask 占用 >40 GiB 并触发 AICORE_TIMEOUT (507014)"
     redline_class: "illegal_access_oom"
     permanence: "hw_isa_law"
+    provenance: "public_verified"
     soc: ["910C", "Atlas-A3"]
     cann_affected: ["8.2.RC1+"]
     symptom: "显存飙升 >40 GiB，随后核函数触发 AICORE_TIMEOUT (错误码 507014) 超时崩溃"
@@ -117,6 +95,7 @@ items:
     title: "CANN 9.2.0.B020 Matmul Tiling 比较中 head - tail 无符号整数下溢"
     redline_class: "illegal_access_oom"
     permanence: "version_bug"
+    provenance: "public_verified"
     soc: ["910B", "Atlas-A2"]
     cann_affected: ["9.2.0.B020"]
     symptom: "当 head < tail 时无符号减法下溢为极大正数，导致 Matmul Tiling 选核/分块策略严重损坏或运行异常"
@@ -131,6 +110,7 @@ items:
     title: "BatchMatmul 大 Shape 误入 Scalar 兜底分支静默丢 batch (WA) 且慢 395x"
     redline_class: "precision_wa"
     permanence: "hw_isa_law"
+    provenance: "public_verified"
     soc: ["910C", "Atlas-A3"]
     cann_affected: ["9.0.0+"]
     symptom: "B=64, M=32, N=64, K=64 误入 Scalar 分支后静默丢弃 batch 导致 WA，同时单次耗时高达 11,684.7 µs"

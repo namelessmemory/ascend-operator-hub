@@ -1,0 +1,62 @@
+section: "真机微基准实测硬件边界（Measured Hardware Limits）"
+description: "零纸面占位符、零 TBD/TODO；仅保留已在公开真机报告中实测得到的启动底噪、屏障代价、噪声区间、L1 I-Cache 与流水线物理上限。"
+items:
+  - id: "HW-910B3-LAUNCH-001"
+    title: "910B3 Task-AIV 启动底噪与微秒级循环外占比"
+    provenance: "public_verified"
+    soc: ["910B3", "Atlas-A2"]
+    metric_class: "launch_floor"
+    measured_value: "2.8-3.4 µs (Task-AIV); 4.16-4.36 µs outside task loop (87%-91% on c1=2.24 µs / c5=2.57 µs)"
+    measurement_context: "CANN 9.0.0 赛题 mhc_sinkhorn 与 mhc_expand 实测分解；c1/c5 实际 task-loop 工作量仅 0.55 µs"
+    verified_at: "2026-12"
+    source: "https://github.com/HyosungSink/CANN-AscendC-optimization-Cases/blob/main/13-contest-mhc-expand-a2/docs/mhc_expand_optimization.md"
+
+  - id: "HW-910B3-BARRIER-001"
+    title: "910B3 单个 PipeBarrier<PIPE_V> 实测硬件开销"
+    provenance: "public_verified"
+    soc: ["910B3", "Atlas-A2"]
+    metric_class: "sync_cost"
+    measured_value: "2.26 ns/barrier (0.14 µs/pass across 62 PIPE_V barriers; 0 µs Scalar impact)"
+    measurement_context: "910B3 CANN 9.0.0 mhc_sinkhorn 消融实验：移除每 pass 全部 62 个 PIPE_V 屏障前后对照"
+    verified_at: "2026-12"
+    source: "https://github.com/HyosungSink/CANN-AscendC-optimization-Cases/blob/main/14-contest-mhc-sinkhorn-a2/docs/mhc_sinkhorn_optimization.md"
+
+  - id: "HW-910B3-NOISE-001"
+    title: "910B3 线上 OJ 同二进制评测噪声地板"
+    provenance: "public_verified"
+    soc: ["910B3", "Atlas-A2"]
+    metric_class: "eval_noise"
+    measured_value: "5%-8% latency variance (±0.32 score)"
+    measurement_context: "910B3 CANN 9.0.0 mhc_expand 同一份二进制重复提交线上评测的实测波动区间"
+    verified_at: "2026-12"
+    source: "https://github.com/HyosungSink/CANN-AscendC-optimization-Cases/blob/main/13-contest-mhc-expand-a2/docs/mhc_expand_optimization.md"
+
+  - id: "HW-910C-DIE-001"
+    title: "910C 单 Die 执行核数、UB 实测可用空间与 BF16 算力峰值"
+    provenance: "public_verified"
+    soc: ["910C", "Atlas-A3"]
+    metric_class: "compute_sram"
+    measured_value: "24 AIC / 48 AIV; 192 KB UB (125 KB verified arena); 376 TFLOPS BF16/die (3,008 TFLOPS on 8x910C, 56.52%-59.25% MFU achieved)"
+    measurement_context: "Flash-QSA 与 Faster-LLaVA 8x910C 64G BF16 实测基准"
+    verified_at: "2026-12"
+    source: "https://github.com/DAGroup-PKU/ResearchBoost-Agent/blob/ascend/Faster-LLaVA-Ascend/README.md"
+
+  - id: "HW-A5-ICACHE-001"
+    title: "Ascend 950（DAV_3510）分级 L1 I-Cache 实测容量边界"
+    provenance: "public_verified"
+    soc: ["Ascend-950", "Atlas-A5"]
+    metric_class: "icache"
+    measured_value: "Cube=32 KiB, Vector=16 KiB, SIMD-VF=8 KiB"
+    measurement_context: "DeepSeek FlashMLA（2026-09-30）Ascend 950 Prefill/Decoding 内核 VLOOP 与 main/drain 融合实测约束"
+    verified_at: "2026-09"
+    source: "https://github.com/deepseek-ai/FlashMLA/blob/main/docs/20260930-ascend-prefill-deep-dive-zh.md"
+
+  - id: "HW-A5-PIPE-001"
+    title: "Ascend 950（DAV_3510）核数、L2/FixPipe 带宽与 L0C rescale 实测代价"
+    provenance: "public_verified"
+    soc: ["Ascend-950", "Atlas-A5"]
+    metric_class: "pipe_limits"
+    measured_value: "32 AIC / 64 AIV (1C2V, 1.65 GHz); 4096 FMA/cyc/AICore; MTE2 issue queue=16/AIV; FixPipe=128 B/cyc/core (1C1V); L2=5 TB/s; L0C identity-matmul rescale=8,192 cycles"
+    measurement_context: "DeepSeek FlashMLA（2026-09-30）Ascend 950 实测瓶颈拆解（达 410 TFLOPS / 95% Prefill, 360 TFLOPS / 83% Decode）"
+    verified_at: "2026-09"
+    source: "https://github.com/deepseek-ai/FlashMLA/blob/main/docs/20260930-ascend-prefill-deep-dive-zh.md"

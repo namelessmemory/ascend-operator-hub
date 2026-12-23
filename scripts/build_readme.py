@@ -1,32 +1,44 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-'''Validate pure-empirical V7 datasets and generate/check README.md (zero third-party deps).'''
+'''Validate V8 publicly-verifiable pure-empirical datasets and generate/check README.md (zero third-party deps).'''
 import argparse
 import json
 import re
 import sys
+import tempfile
 from pathlib import Path
+from urllib.parse import urlparse
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = ROOT / "data"
-KNOWLEDGE_DIR = ROOT / "knowledge"
 README_PATH = ROOT / "README.md"
+AGENTS_PATH = ROOT / "AGENTS.md"
 
 ALLOWED_DATA_FILES = {
     "verified_redlines.yaml",
     "empirical_skills.yaml",
     "tuning_traces.yaml",
-    "hardware_baselines.yaml",
-}
-ALLOWED_KNOWLEDGE_FILES = {
-    "meta_skills.md",
+    "measured_hw_limits.yaml",
 }
 
 ALLOWED_REDLINE_CLASSES = {"compiler_bug_wa", "precision_wa", "illegal_access_oom", "hang_sync"}
 ALLOWED_PERMANENCE = {"version_bug", "hw_isa_law"}
 ALLOWED_SKILL_KINDS = {"verified", "anti_pattern"}
 ALLOWED_EVIDENCE_GRADES = {"L1", "L2"}
+ALLOWED_PROVENANCE = {"first_party", "public_verified"}
 VERIFIED_AT_RE = re.compile(r"^\d{4}-\d{2}$")
+
+QUANT_UNIT_RE = re.compile(
+    r"(?:\d+(?:\.\d+)?\s*(?:µs|μs|us|ms|ns|%|x\b|×|TFLOPS|GiB|GB|MB|KiB|KB|cycles?|B/cyc|TB/s|tok/s|MBU|MFU|GHz|FMA/cyc|s\b))"
+    r"|(?:\b(?:NLL|PPL|KL|WA|max_abs|rel_l2)\b[^.;]{0,16}\d)"
+    r"|(?:\b(?:507014|65535|65536|65537)\b)",
+    re.IGNORECASE,
+)
+L1_DELTA_RE = re.compile(
+    r"(?:->|→|\bvs\b|[+-]\d+(?:\.\d+)?|\d+(?:\.\d+)?\s*[x×]|>=|<=|>|<|\bcycles?\b|\bTFLOPS\b|\btok/s\b|\bMFU\b|\bMBU\b)",
+    re.IGNORECASE,
+)
+TBD_RE = re.compile(r"\b(?:TBD|TODO)\b", re.IGNORECASE)
 
 
 def _split_inline_list(raw: str) -> list:
@@ -155,15 +167,32 @@ def _require_non_empty_list(obj: dict, field: str, ctx: str, errors: list):
         errors.append(f"{ctx}: missing/empty string-list field '{field}'")
 
 
+def _check_provenance(item: dict, ctx: str, errors: list):
+    prov = item.get("provenance")
+    if prov not in ALLOWED_PROVENANCE:
+        errors.append(f"{ctx}: invalid provenance {prov!r} (expected first_party or public_verified)")
+        return
+    src = str(item.get("source", "")).strip()
+    if prov == "public_verified":
+        if not src.startswith("https://"):
+            errors.append(f"{ctx}: public_verified source must be an https:// URL, got {src!r}")
+            return
+        parsed = urlparse(src)
+        segs = [s for s in parsed.path.split("/") if s]
+        if parsed.netloc.lower() == "github.com" and len(segs) < 3:
+            errors.append(f"{ctx}: bare GitHub repo root URL forbidden for public_verified: {src!r}")
+
+
 def validate_all(root: Path = ROOT) -> tuple[dict, list[str]]:
     errors: list[str] = []
     data_dir = root / "data"
     knowledge_dir = root / "knowledge"
+    agents_path = root / "AGENTS.md"
 
     if not data_dir.is_dir():
         return {}, [f"Missing directory: {data_dir}"]
-    if not knowledge_dir.is_dir():
-        return {}, [f"Missing directory: {knowledge_dir}"]
+    if knowledge_dir.exists():
+        errors.append("Forbidden directory knowledge/ exists (standalone methodology docs banned in V8)")
 
     actual_data = {p.name for p in data_dir.iterdir() if p.is_file()}
     extra_data = sorted(actual_data - ALLOWED_DATA_FILES)
@@ -172,14 +201,6 @@ def validate_all(root: Path = ROOT) -> tuple[dict, list[str]]:
         errors.append(f"Forbidden non-empirical files in data/: {extra_data}")
     if missing_data:
         errors.append(f"Missing required files in data/: {missing_data}")
-
-    actual_knowledge = {p.name for p in knowledge_dir.iterdir() if p.is_file()}
-    extra_knowledge = sorted(actual_knowledge - ALLOWED_KNOWLEDGE_FILES)
-    missing_knowledge = sorted(ALLOWED_KNOWLEDGE_FILES - actual_knowledge)
-    if extra_knowledge:
-        errors.append(f"Forbidden generic files in knowledge/: {extra_knowledge}")
-    if missing_knowledge:
-        errors.append(f"Missing required files in knowledge/: {missing_knowledge}")
 
     datasets = {}
     for fname in sorted(ALLOWED_DATA_FILES):
@@ -210,6 +231,7 @@ def validate_all(root: Path = ROOT) -> tuple[dict, list[str]]:
             errors.append(f"{ctx}: invalid permanence {perm!r}")
         _require_non_empty_list(item, "soc", ctx, errors)
         _require_non_empty_list(item, "cann_affected", ctx, errors)
+        _check_provenance(item, ctx, errors)
         if perm == "version_bug":
             for cv in item.get("cann_affected", []):
                 if str(cv).strip().lower() in {"all", "*", "any"}:
@@ -230,11 +252,18 @@ def validate_all(root: Path = ROOT) -> tuple[dict, list[str]]:
             errors.append(f"{ctx}: verified_at must be YYYY-MM")
         if item.get("kind") not in ALLOWED_SKILL_KINDS:
             errors.append(f"{ctx}: invalid kind {item.get('kind')!r}")
-        if item.get("evidence_grade") not in ALLOWED_EVIDENCE_GRADES:
-            errors.append(f"{ctx}: evidence_grade MUST be L1 or L2 (L3 banned), got {item.get('evidence_grade')!r}")
+        grade = item.get("evidence_grade")
+        if grade not in ALLOWED_EVIDENCE_GRADES:
+            errors.append(f"{ctx}: evidence_grade MUST be L1 or L2 (L3 banned), got {grade!r}")
+        ev = str(item.get("evidence", ""))
+        if not QUANT_UNIT_RE.search(ev):
+            errors.append(f"{ctx}: evidence lacks quantitative metric/unit (qualitative-only rejected): {ev!r}")
+        if grade == "L1" and not L1_DELTA_RE.search(ev):
+            errors.append(f"{ctx}: L1 evidence lacks comparison/delta/threshold marker: {ev!r}")
         _require_non_empty_list(item, "soc", ctx, errors)
         _require_non_empty_list(item, "cann_versions", ctx, errors)
         _require_non_empty_list(item, "op_class", ctx, errors)
+        _check_provenance(item, ctx, errors)
 
     # 3. tuning_traces.yaml
     tt = datasets.get("tuning_traces.yaml", {}).get("items", [])
@@ -249,43 +278,45 @@ def validate_all(root: Path = ROOT) -> tuple[dict, list[str]]:
             _require_non_empty_str(item, f, ctx, errors)
         if not VERIFIED_AT_RE.match(str(item.get("verified_at", ""))):
             errors.append(f"{ctx}: verified_at must be YYYY-MM")
+        if not QUANT_UNIT_RE.search(str(item.get("final_result", ""))):
+            errors.append(f"{ctx}: final_result lacks quantitative metric/unit")
         _require_non_empty_list(item, "soc", ctx, errors)
         _require_non_empty_list(item, "cann_versions", ctx, errors)
         _require_non_empty_list(item, "op_class", ctx, errors)
         _require_non_empty_list(item, "steps", ctx, errors)
+        _check_provenance(item, ctx, errors)
 
-    # 4. hardware_baselines.yaml
-    hb = datasets.get("hardware_baselines.yaml", {}).get("items", [])
-    seen_hb = set()
-    hb_required = (
-        "sku", "arch", "aic_cores", "aiv_cores", "hbm_gb",
-        "ub_kb_physical", "ub_kb_safe", "l1_kb", "l0_kb", "l2_mb",
-        "icache_kb", "hbm_bw_gbs_ref", "cube_fp16_tflops_ref",
-        "vec_fp16_tflops_ref", "launch_empty_us_ref", "dma_align_best",
-        "verified_at", "source",
-    )
-    for i, item in enumerate(hb):
-        ctx = f"hardware_baselines[{i}] ({item.get('sku', '?')})"
-        sku = item.get("sku", "")
-        if not sku or sku in seen_hb:
-            errors.append(f"{ctx}: missing or duplicate sku")
-        seen_hb.add(sku)
-        for f in hb_required:
+    # 4. measured_hw_limits.yaml
+    hl = datasets.get("measured_hw_limits.yaml", {}).get("items", [])
+    seen_hl = set()
+    for i, item in enumerate(hl):
+        ctx = f"measured_hw_limits[{i}] ({item.get('id', '?')})"
+        hid = item.get("id", "")
+        if not hid or hid in seen_hl:
+            errors.append(f"{ctx}: missing or duplicate id")
+        seen_hl.add(hid)
+        for f in ("title", "metric_class", "measured_value", "measurement_context", "verified_at", "source"):
             _require_non_empty_str(item, f, ctx, errors)
         if not VERIFIED_AT_RE.match(str(item.get("verified_at", ""))):
             errors.append(f"{ctx}: verified_at must be YYYY-MM")
+        blob = json.dumps(item, ensure_ascii=False)
+        if TBD_RE.search(blob):
+            errors.append(f"{ctx}: TBD/TODO placeholder forbidden in measured_hw_limits.yaml")
+        if not QUANT_UNIT_RE.search(str(item.get("measured_value", ""))):
+            errors.append(f"{ctx}: measured_value lacks quantitative metric/unit")
         _require_non_empty_list(item, "soc", ctx, errors)
+        _check_provenance(item, ctx, errors)
 
-    # 5. meta_skills.md
-    meta_path = knowledge_dir / "meta_skills.md"
-    meta_count = 0
-    if meta_path.is_file():
-        meta_text = meta_path.read_text(encoding="utf-8")
-        meta_count = len(re.findall(r"^##\s+MS-\d+", meta_text, flags=re.MULTILINE))
-        if meta_count == 0:
-            errors.append("knowledge/meta_skills.md: no '## MS-XX' entries found")
+    # 5. AGENTS.md OR rules
+    or_count = 0
+    if not agents_path.is_file():
+        errors.append("Missing AGENTS.md")
+    else:
+        or_count = len(re.findall(r"^##\s+OR-\d+", agents_path.read_text(encoding="utf-8"), flags=re.MULTILINE))
+        if or_count == 0:
+            errors.append("AGENTS.md: no '## OR-XX' operational rules found")
 
-    datasets["_meta_count"] = meta_count
+    datasets["_or_count"] = or_count
     return datasets, errors
 
 
@@ -296,118 +327,117 @@ def _fmt_source(src: str) -> str:
     return f"`{src}`"
 
 
+def _prov_counts(items: list[dict]) -> tuple[int, int]:
+    fp = sum(1 for x in items if x.get("provenance") == "first_party")
+    pv = sum(1 for x in items if x.get("provenance") == "public_verified")
+    return fp, pv
+
+
 def render_readme(datasets: dict) -> str:
     redlines = datasets["verified_redlines.yaml"]["items"]
     skills = datasets["empirical_skills.yaml"]["items"]
     verified_skills = [x for x in skills if x["kind"] == "verified"]
     anti_patterns = [x for x in skills if x["kind"] == "anti_pattern"]
     traces = datasets["tuning_traces.yaml"]["items"]
-    baselines = datasets["hardware_baselines.yaml"]["items"]
-    meta_count = datasets.get("_meta_count", 0)
+    limits = datasets["measured_hw_limits.yaml"]["items"]
+    or_count = datasets.get("_or_count", 0)
+
+    all_items = redlines + skills + traces + limits
+    fp_total, pv_total = _prov_counts(all_items)
 
     lines = [
-        "# Ascend Operator Empirical Hub（V7 纯实测昇腾算子调优知识库）",
+        "# Ascend Operator Empirical Hub（V8 公开可复核纯实测版）",
         "",
-        "> **100% 纯实测原则**：本库只收录真机实测或开源/线上日志证实的数据——不含通用教材、不含纯链接目录、不含无量化证据的 `L3` 猜测。所有条目受 `scripts/build_readme.py --check` 与 `scripts/check_freshness.py --offline` 硬门禁守护。",
+        "[![Validate V8 Pure-Empirical Data & README Sync](https://github.com/namelessmemory/ascend-operator-hub/actions/workflows/build-docs.yml/badge.svg)](https://github.com/namelessmemory/ascend-operator-hub/actions/workflows/build-docs.yml)",
+        "",
+        f"> **诚实口径声明**：当前共 **{len(all_items)}** 条实测记录，其中 `public_verified`（公开可复核文件级链接）= **{pv_total}** 条，`first_party`（团队自有上机日志）= **{fp_total}** 条。已清退全部无公开日志样例、通用常识、裸仓库根摘要、含 `TBD` 的规格表与独立 `knowledge/` 手册。所有门禁均由真实 GitHub Actions 与 `scripts/build_readme.py --check --self-test` 强制执行。",
         "",
         "## 目录",
         "- [数据总览](#数据总览)",
         "- [Agent 快速检索](#agent-快速检索)",
-        "- [已证实绝对红线](#已证实绝对红线)",
-        "- [实测正例经验](#实测正例经验)",
-        "- [已证伪反例与踩坑](#已证伪反例与踩坑)",
+        "- [已证实昇腾红线](#已证实昇腾红线)",
+        "- [公开实测正例（L1）](#公开实测正例l1)",
+        "- [已证伪反例与踩坑（L1）](#已证伪反例与踩坑l1)",
         "- [真机多步消融轨迹](#真机多步消融轨迹)",
-        "- [硬件实测基线与天花板](#硬件实测基线与天花板)",
-        "- [调优元纪律（Meta-Skills）](#调优元纪律meta-skills)",
+        "- [真机实测硬件边界](#真机实测硬件边界)",
+        "- [证据锚定操作规则](#证据锚定操作规则)",
         "",
         "## 数据总览",
         "",
-        "| 数据集 | 文件 | 条数 | 准入标准 |",
-        "| --- | --- | ---: | --- |",
-        f"| 已证实绝对红线 | [data/verified_redlines.yaml](data/verified_redlines.yaml) | {len(redlines)} | 实测 Bug/WA/OOM/超时/截断；`version_bug` 精确锁 CANN 版本 |",
-        f"| 实测正例经验（`verified`） | [data/empirical_skills.yaml](data/empirical_skills.yaml) | {len(verified_skills)} | 仅允许 `L1`/`L2` 量化 $\\sigma=(c,s,e)$ |",
-        f"| 已证伪反例（`anti_pattern`） | [data/empirical_skills.yaml](data/empirical_skills.yaml) | {len(anti_patterns)} | 仅允许 `L1`/`L2` 量化反例证据 |",
-        f"| 真机多步消融轨迹 | [data/tuning_traces.yaml](data/tuning_traces.yaml) | {len(traces)} | 含前后实测数据及回滚分支 |",
-        f"| 硬件实测基线 | [data/hardware_baselines.yaml](data/hardware_baselines.yaml) | {len(baselines)} | 按 SKU 核实天花板与底噪 |",
-        f"| 调优元纪律 | [knowledge/meta_skills.md](knowledge/meta_skills.md) | {meta_count} | 绑定实测现象的调优闭环纪律 |",
+        "| 数据集 | 文件 | 条数 | 来源构成 (`public` / `first_party`) | 门禁强度 |",
+        "| --- | --- | ---: | :---: | --- |",
+    ]
+    for label, fname, arr, gate in [
+        ("已证实昇腾红线", "verified_redlines.yaml", redlines, "`version_bug` 精确锁版本 + 文件级 URL"),
+        ("实测正例经验（`verified`）", "empirical_skills.yaml", verified_skills, "全 `L1` + 量化单位 & 对比正则强校验"),
+        ("已证伪反例（`anti_pattern`）", "empirical_skills.yaml", anti_patterns, "全 `L1` + 量化单位 & 对比正则强校验"),
+        ("真机多步消融轨迹", "tuning_traces.yaml", traces, "`final_result` 量化正则 + 回滚记录"),
+        ("真机实测硬件边界", "measured_hw_limits.yaml", limits, "零 `TBD`/`TODO` + 量化单位强校验"),
+    ]:
+        fp, pv = _prov_counts(arr)
+        lines.append(f"| {label} | [data/{fname}](data/{fname}) | {len(arr)} | {pv} / {fp} | {gate} |")
+
+    lines.extend([
+        f"| 证据锚定操作规则 | [AGENTS.md](AGENTS.md) | {or_count} | 绑定库内实测 ID | 无独立 `knowledge/` 目录 |",
         "",
         "## Agent 快速检索",
         "",
-        "详见 [AGENTS.md](AGENTS.md) 与 [CONTRIBUTING.md](CONTRIBUTING.md)。核心零依赖 CLI：",
+        "详见 [AGENTS.md](AGENTS.md) 与 [CONTRIBUTING.md](CONTRIBUTING.md)。零依赖 CLI：",
         "",
         "```bash",
-        "# Step 0: 查询当前 SoC + CANN 的已证实绝对红线（version_bug 精确匹配版本）",
-        "python scripts/query_hub.py --redlines --soc 910B --cann 9.1.0 --json",
-        "",
-        "# Step 1: 查询硬件基线与天花板",
-        "python scripts/query_hub.py --hardware --soc 910B4 --json",
-        "",
-        "# Step 2: 查询实测正例、反例与多步消融轨迹",
+        "python scripts/query_hub.py --redlines --soc 910C --cann 8.2.RC1 --json",
+        "python scripts/query_hub.py --limits --soc Ascend-950 --json",
         "python scripts/query_hub.py --skills --soc 910C --op-class attention --json",
         "python scripts/query_hub.py --skills --kind anti_pattern --json",
-        "python scripts/query_hub.py --traces --soc Ascend-950 --json",
-        "",
-        "# Step 3: 查询调优元纪律",
-        "python scripts/query_hub.py --meta --json",
+        "python scripts/query_hub.py --traces --soc 910C --json",
+        "python scripts/query_hub.py --rules --json",
         "```",
         "",
-        "## 已证实绝对红线",
+        "## 已证实昇腾红线",
         "",
         "| ID | 类别 / 性质 | SoC / CANN | 禁忌与安全替代 | 实测复现与来源 |",
         "| --- | --- | --- | --- | --- |",
-    ]
+    ])
     for x in redlines:
-        soc = ", ".join(x["soc"])
-        cann = ", ".join(x["cann_affected"])
         lines.append(
-            f"| `{x['id']}` | `{x['redline_class']}` / `{x['permanence']}` | {soc} · `{cann}` "
+            f"| `{x['id']}` | `{x['redline_class']}` / `{x['permanence']}` | {', '.join(x['soc'])} · `{', '.join(x['cann_affected'])}` "
             f"| **禁**：{x['forbidden_action']}<br>**替**：{x['safe_alternative']} "
             f"| {x['repro_evidence']}（{_fmt_source(x['source'])}，{x['verified_at']}） |"
         )
 
     lines.extend([
         "",
-        "## 实测正例经验",
+        "## 公开实测正例（L1）",
         "",
-        "| ID | 等级 | SoC / CANN | 条件 $c$ 与策略 $s$ | 实测证据 $e$ 与来源 |",
+        "| ID | 来源 | SoC / CANN | 条件 $c$ 与策略 $s$ | 实测证据 $e$ 与链接 |",
         "| --- | :---: | --- | --- | --- |",
     ])
     for x in verified_skills:
-        soc = ", ".join(x["soc"])
-        cann = ", ".join(x["cann_versions"])
         lines.append(
-            f"| `{x['id']}` | `{x['evidence_grade']}` | {soc} · `{cann}` "
+            f"| `{x['id']}` | `{x['provenance']}` | {', '.join(x['soc'])} · `{', '.join(x['cann_versions'])}` "
             f"| **c**：{x['condition']}<br>**s**：{x['strategy']} "
             f"| {x['evidence']}（{_fmt_source(x['source'])}，{x['verified_at']}） |"
         )
 
     lines.extend([
         "",
-        "## 已证伪反例与踩坑",
+        "## 已证伪反例与踩坑（L1）",
         "",
-        "| ID | 等级 | SoC / CANN | 证伪对象 / 条件 $c$ 与避坑策略 $s$ | 实测反例证据 $e$ 与来源 |",
+        "| ID | 来源 | SoC / CANN | 证伪对象 / 条件 $c$ 与避坑策略 $s$ | 实测反例证据 $e$ 与链接 |",
         "| --- | :---: | --- | --- | --- |",
     ])
     for x in anti_patterns:
-        soc = ", ".join(x["soc"])
-        cann = ", ".join(x["cann_versions"])
         lines.append(
-            f"| `{x['id']}` | `{x['evidence_grade']}` | {soc} · `{cann}` "
+            f"| `{x['id']}` | `{x['provenance']}` | {', '.join(x['soc'])} · `{', '.join(x['cann_versions'])}` "
             f"| **{x['title']}**<br>**c**：{x['condition']}<br>**s**：{x['strategy']} "
             f"| {x['evidence']}（{_fmt_source(x['source'])}，{x['verified_at']}） |"
         )
 
-    lines.extend([
-        "",
-        "## 真机多步消融轨迹",
-        "",
-    ])
+    lines.extend(["", "## 真机多步消融轨迹", ""])
     for t in traces:
-        soc = ", ".join(t["soc"])
-        cann = ", ".join(t["cann_versions"])
         lines.extend([
             f"### `{t['id']}` — {t['title']}",
-            f"- **环境**：{soc} · CANN `{cann}` · 核验：`{t['verified_at']}` · 来源：{_fmt_source(t['source'])}",
+            f"- **环境**：{', '.join(t['soc'])} · CANN `{', '.join(t['cann_versions'])}` · `{t['provenance']}` · 核验：`{t['verified_at']}` · 来源：{_fmt_source(t['source'])}",
             f"- **基线**：{t['baseline']}",
             f"- **最终结果**：{t['final_result']}",
         ])
@@ -416,38 +446,123 @@ def render_readme(datasets: dict) -> str:
         lines.append("")
 
     lines.extend([
-        "## 硬件实测基线与天花板",
+        "## 真机实测硬件边界",
         "",
-        "| SKU | SoC | AIC / AIV | UB (物理/安全) | L1 I-Cache | HBM BW / Cube FP16 | 空核底噪 ref | 来源 |",
-        "| --- | --- | --- | --- | --- | --- | --- | --- |",
+        "| ID | SoC | 维度 | 实测值 | 测量上下文与来源 |",
+        "| --- | --- | --- | --- | --- |",
     ])
-    for b in baselines:
-        soc = ", ".join(b["soc"])
+    for h in limits:
         lines.append(
-            f"| `{b['sku']}` | {soc} | {b['aic_cores']} / {b['aiv_cores']} "
-            f"| {b['ub_kb_physical']} / {b['ub_kb_safe']} KB | {b['icache_kb']} "
-            f"| {b['hbm_bw_gbs_ref']} / {b['cube_fp16_tflops_ref']} | {b['launch_empty_us_ref']} "
-            f"| {_fmt_source(b['source'])} ({b['verified_at']}) |"
+            f"| `{h['id']}` | {', '.join(h['soc'])} | `{h['metric_class']}` | {h['measured_value']} "
+            f"| {h['measurement_context']}（{_fmt_source(h['source'])}，{h['verified_at']}） |"
         )
 
     lines.extend([
         "",
-        "## 调优元纪律（Meta-Skills）",
+        "## 证据锚定操作规则",
         "",
-        f"完整 {meta_count} 条实测调优元纪律见 [knowledge/meta_skills.md](knowledge/meta_skills.md)（`MS-01` ~ `MS-07`：开工红线门禁、`.o < 32 KiB` 与本地门禁前置、2 轮无增益架构跃迁、每 3 版减法消融、配对 A/B 与 OJ 噪声认知、Eager/Graph 双验收、正反例回写闭环）。",
+        f"完整 {or_count} 条绑定库内实测 ID 的操作规则（`OR-01` ~ `OR-05`）直接内嵌于 [AGENTS.md](AGENTS.md)，不再单独维护 `knowledge/` 文档目录。",
         "",
         "---",
         "",
-        "> 本文件由 `python scripts/build_readme.py` 自动生成，请勿手工直接修改。更新数据后运行 `python scripts/build_readme.py && python scripts/check_freshness.py --offline --json`。",
+        "> 本文件由 `python scripts/build_readme.py` 自动生成。更新数据后请运行 `python scripts/build_readme.py && python scripts/build_readme.py --self-test && python scripts/check_freshness.py --offline --json`。",
         "",
     ])
     return "\n".join(lines)
 
 
+def run_self_test() -> int:
+    '''Negative unit tests verifying that V8 gates genuinely reject invalid entries.'''
+    cases = []
+    with tempfile.TemporaryDirectory(prefix="hub_v8_selftest_") as tmp:
+        root = Path(tmp)
+        (root / "data").mkdir()
+        (root / "AGENTS.md").write_text("# test\n\n## OR-01 Test rule\nBody\n", encoding="utf-8")
+
+        def write_base():
+            (root / "data" / "verified_redlines.yaml").write_text(
+                'section: "t"\ndescription: "t"\nitems:\n'
+                '  - id: "R1"\n    title: "t"\n    redline_class: "precision_wa"\n    permanence: "hw_isa_law"\n'
+                '    provenance: "public_verified"\n    soc: ["910C"]\n    cann_affected: ["9.0.0+"]\n'
+                '    symptom: "s"\n    trigger_condition: "c"\n    forbidden_action: "f"\n    safe_alternative: "a"\n'
+                '    repro_evidence: "e"\n    verified_at: "2026-12"\n'
+                '    source: "https://github.com/org/repo/blob/main/a.md"\n',
+                encoding="utf-8",
+            )
+            (root / "data" / "empirical_skills.yaml").write_text(
+                'section: "t"\ndescription: "t"\nitems:\n'
+                '  - id: "S1"\n    title: "t"\n    kind: "verified"\n    evidence_grade: "L1"\n'
+                '    provenance: "public_verified"\n    soc: ["910C"]\n    cann_versions: ["9.0.0"]\n    op_class: ["matmul"]\n'
+                '    condition: "c"\n    strategy: "s"\n    evidence: "100 -> 50 µs (2.0x)"\n'
+                '    verified_at: "2026-12"\n    source: "https://github.com/org/repo/blob/main/a.md"\n',
+                encoding="utf-8",
+            )
+            (root / "data" / "tuning_traces.yaml").write_text(
+                'section: "t"\ndescription: "t"\nitems:\n'
+                '  - id: "T1"\n    title: "t"\n    provenance: "public_verified"\n    soc: ["910C"]\n'
+                '    cann_versions: ["9.0.0"]\n    op_class: ["matmul"]\n    baseline: "100 µs"\n'
+                '    final_result: "50 µs (2.0x)"\n    steps:\n      - "step1"\n    verified_at: "2026-12"\n'
+                '    source: "https://github.com/org/repo/blob/main/a.md"\n',
+                encoding="utf-8",
+            )
+            (root / "data" / "measured_hw_limits.yaml").write_text(
+                'section: "t"\ndescription: "t"\nitems:\n'
+                '  - id: "H1"\n    title: "t"\n    provenance: "public_verified"\n    soc: ["910C"]\n'
+                '    metric_class: "launch_floor"\n    measured_value: "3.0 µs"\n    measurement_context: "test"\n'
+                '    verified_at: "2026-12"\n    source: "https://github.com/org/repo/blob/main/a.md"\n',
+                encoding="utf-8",
+            )
+
+        # Positive sanity check
+        write_base()
+        _, errs = validate_all(root)
+        assert not errs, f"Baseline self-test unexpectedly failed: {errs}"
+
+        # Case 1: qualitative-only evidence must fail
+        write_base()
+        p = root / "data" / "empirical_skills.yaml"
+        p.write_text(p.read_text(encoding="utf-8").replace("100 -> 50 µs (2.0x)", "显著提速效果立竿见影"), encoding="utf-8")
+        _, errs = validate_all(root)
+        assert any("qualitative-only rejected" in e for e in errs), f"Missed qualitative gate: {errs}"
+        cases.append("qualitative-only rejected")
+
+        # Case 2: bare GitHub repo root URL must fail for public_verified
+        write_base()
+        p = root / "data" / "empirical_skills.yaml"
+        p.write_text(p.read_text(encoding="utf-8").replace("https://github.com/org/repo/blob/main/a.md", "https://github.com/Ascend/agent-skills"), encoding="utf-8")
+        _, errs = validate_all(root)
+        assert any("bare GitHub repo root URL forbidden" in e for e in errs), f"Missed bare URL gate: {errs}"
+        cases.append("bare GitHub repo root URL rejected")
+
+        # Case 3: TBD in measured_hw_limits.yaml must fail
+        write_base()
+        p = root / "data" / "measured_hw_limits.yaml"
+        p.write_text(p.read_text(encoding="utf-8").replace("measurement_context: \"test\"", "measurement_context: \"TBD\""), encoding="utf-8")
+        _, errs = validate_all(root)
+        assert any("TBD/TODO placeholder forbidden" in e for e in errs), f"Missed TBD gate: {errs}"
+        cases.append("TBD placeholder rejected")
+
+        # Case 4: wildcard version_bug must fail
+        write_base()
+        p = root / "data" / "verified_redlines.yaml"
+        txt = p.read_text(encoding="utf-8").replace('permanence: "hw_isa_law"', 'permanence: "version_bug"').replace('cann_affected: ["9.0.0+"]', 'cann_affected: ["all"]')
+        p.write_text(txt, encoding="utf-8")
+        _, errs = validate_all(root)
+        assert any("MUST pin exact CANN version" in e for e in errs), f"Missed version_bug pin gate: {errs}"
+        cases.append("wildcard version_bug rejected")
+
+    print(f"[OK] Gate self-tests passed ({len(cases)}/4): {', '.join(cases)}")
+    return 0
+
+
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Validate V7 pure-empirical datasets and build README.md")
+    parser = argparse.ArgumentParser(description="Validate V8 pure-empirical datasets and build README.md")
     parser.add_argument("--check", action="store_true", help="Verify README.md is up to date without overwriting")
+    parser.add_argument("--self-test", action="store_true", help="Run negative unit tests against validation gates")
     args = parser.parse_args()
+
+    if args.self_test:
+        return run_self_test()
 
     datasets, errors = validate_all(ROOT)
     if errors:
@@ -464,7 +579,7 @@ def main() -> int:
         if current != rendered:
             print("[ERROR] README.md is out of sync with data/. Run: python scripts/build_readme.py", file=sys.stderr)
             return 1
-        print("[OK] V7 pure-empirical schemas & README.md sync verified.")
+        print("[OK] V8 pure-empirical schemas, provenance, quantitative regex & README.md sync verified.")
         return 0
 
     README_PATH.write_text(rendered, encoding="utf-8", newline="\n")

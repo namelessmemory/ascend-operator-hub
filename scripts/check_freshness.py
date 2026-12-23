@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-'''Validate V7 pure-empirical schemas, staleness, and optional provenance URL reachability.'''
+'''Validate V8 pure-empirical schemas, staleness, provenance breakdown, and provenance URL reachability.'''
 import argparse
 import datetime
 import json
@@ -18,8 +18,8 @@ def _months_old(ym: str, now: datetime.date) -> int:
     return (now.year - year) * 12 + (now.month - month)
 
 
-def _check_url(url: str, timeout: int = 8) -> tuple[bool, str]:
-    headers = {"User-Agent": "ascend-operator-hub-freshness/7.0"}
+def _check_url(url: str, timeout: int = 10) -> tuple[bool, str]:
+    headers = {"User-Agent": "ascend-operator-hub-freshness/8.0"}
     for method in ("HEAD", "GET"):
         req = urllib.request.Request(url, headers=headers, method=method)
         try:
@@ -38,7 +38,7 @@ def _check_url(url: str, timeout: int = 8) -> tuple[bool, str]:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Check V7 pure-empirical hub freshness and integrity")
+    parser = argparse.ArgumentParser(description="Check V8 pure-empirical hub freshness and provenance links")
     parser.add_argument("--offline", action="store_true", help="Skip HTTP provenance URL checks")
     parser.add_argument("--max-age-months", type=int, default=12, help="Staleness warning threshold in months")
     parser.add_argument("--json", action="store_true", help="Emit JSON report")
@@ -55,39 +55,36 @@ def main() -> int:
         rl = datasets["verified_redlines.yaml"]["items"]
         es = datasets["empirical_skills.yaml"]["items"]
         tt = datasets["tuning_traces.yaml"]["items"]
-        hb = datasets["hardware_baselines.yaml"]["items"]
+        hl = datasets["measured_hw_limits.yaml"]["items"]
+        all_items = rl + es + tt + hl
+
         stats = {
             "redlines": len(rl),
             "skills_total": len(es),
             "skills_verified": sum(1 for x in es if x["kind"] == "verified"),
             "skills_anti_pattern": sum(1 for x in es if x["kind"] == "anti_pattern"),
+            "skills_L1": sum(1 for x in es if x["evidence_grade"] == "L1"),
             "traces": len(tt),
-            "hardware_baselines": len(hb),
-            "meta_skills": datasets.get("_meta_count", 0),
+            "measured_hw_limits": len(hl),
+            "operational_rules": datasets.get("_or_count", 0),
+            "provenance_public_verified": sum(1 for x in all_items if x["provenance"] == "public_verified"),
+            "provenance_first_party": sum(1 for x in all_items if x["provenance"] == "first_party"),
         }
+
+        for x in all_items:
+            if x["source"].startswith("http"):
+                urls_to_check.add(x["source"])
 
         for x in rl:
             if x["permanence"] == "version_bug":
                 age = _months_old(x["verified_at"], now)
                 if age > args.max_age_months:
                     warnings.append(f"stale version_bug redline {x['id']} ({x['verified_at']}, {age}m old)")
-            if x["source"].startswith("http"):
-                urls_to_check.add(x["source"])
 
         for x in es:
             age = _months_old(x["verified_at"], now)
             if age > args.max_age_months:
                 warnings.append(f"stale skill {x['id']} ({x['verified_at']}, {age}m old)")
-            if x["source"].startswith("http"):
-                urls_to_check.add(x["source"])
-
-        for x in tt:
-            if x["source"].startswith("http"):
-                urls_to_check.add(x["source"])
-
-        for x in hb:
-            if x["source"].startswith("http"):
-                urls_to_check.add(x["source"])
 
         if not args.offline:
             for url in sorted(urls_to_check):
@@ -107,7 +104,7 @@ def main() -> int:
         for e in errors:
             print(f"[ERROR] {e}", file=sys.stderr)
         if not errors:
-            print("[OK] V7 freshness check passed.")
+            print("[OK] V8 freshness check passed.")
     return 1 if errors else 0
 
 
