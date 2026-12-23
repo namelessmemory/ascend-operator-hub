@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-'''Zero-dependency CLI query tool for V10 910B-series Ascend C++ pure-empirical ascend-operator-hub.'''
+'''Zero-dependency CLI query tool for V11 910B-series Ascend C++ pure-empirical ascend-operator-hub.'''
 import argparse
 import json
 import re
@@ -156,7 +156,7 @@ def _print_human(res: dict):
 
 
 def main() -> int:
-    p = argparse.ArgumentParser(description="Query V10 910B Ascend C++ pure-empirical hub")
+    p = argparse.ArgumentParser(description="Query V11 910B Ascend C++ pure-empirical hub")
     p.add_argument("--scope", choices=["all", "redlines", "skills", "traces", "limits", "hardware", "rules"], default="all")
     p.add_argument("--redlines", action="store_true")
     p.add_argument("--skills", action="store_true")

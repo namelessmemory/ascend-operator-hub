@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-'''Validate V10 910B pure-empirical schemas, staleness, benchmark CSV presence, and provenance URL reachability.'''
+'''Validate V11 910B pure-empirical schemas, staleness, benchmark CSV presence, and provenance URL reachability.'''
 import argparse
 import datetime
 import json
@@ -20,7 +20,7 @@ def _months_old(ym: str, now: datetime.date) -> int:
 
 
 def _check_url(url: str, timeout: int = 12) -> tuple[bool, str]:
-    headers = {"User-Agent": "ascend-operator-hub-freshness/10.0"}
+    headers = {"User-Agent": "ascend-operator-hub-freshness/11.0"}
     for method in ("HEAD", "GET"):
         req = urllib.request.Request(url, headers=headers, method=method)
         try:
@@ -39,7 +39,7 @@ def _check_url(url: str, timeout: int = 12) -> tuple[bool, str]:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Check V10 910B pure-empirical hub freshness and provenance links")
+    parser = argparse.ArgumentParser(description="Check V11 910B pure-empirical hub freshness and provenance links")
     parser.add_argument("--offline", action="store_true", help="Skip HTTP provenance URL checks")
     parser.add_argument("--max-age-months", type=int, default=12, help="Staleness warning threshold in months")
     parser.add_argument("--json", action="store_true", help="Emit JSON report")
@@ -117,7 +117,7 @@ def main() -> int:
         for e in errors:
             print(f"[ERROR] {e}", file=sys.stderr)
         if not errors:
-            print("[OK] V10 freshness check passed.")
+            print("[OK] V11 freshness check passed.")
     return 1 if errors else 0
 
 

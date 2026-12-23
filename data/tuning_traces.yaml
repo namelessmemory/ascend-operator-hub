@@ -23,10 +23,11 @@ items:
     cann_versions: ["9.2.1"]
     op_class: ["microbench", "dma", "ub", "icache", "atomic", "reduce"]
     baseline: "V9 仅含公开二手数据且混杂非 910B 架构；缺乏 910B 底层启动、2D DataCopyPad、UB 重排、Bank 冲突、栈溢出与 False Sharing 一手 CSV"
-    final_result: "完成 18/18 项微基准与 ENV_PROBE.txt（共 20 份原始文件归档至 benchmarks/910b4_microbench/），检出 3 项一手红线（WholeReduceSum reps=256 回绕 4x、DAV_2201 无 L1->GM DataCopy、MIX_AIV_1_0 msprof 无 op_summary）"
+    final_result: "V11 完成全 18 项微基准修复与补测（26 份零异常 CSV/探针 + 30 份 benchmarks/suite/ 可复现源码与一键脚本），全表 CSV 完整性错误为 0；16MB L2 热态 3,028.38 GB/s、WholeReduceSum reps=256 回绕 4x、MIX_AIV_1_0 报 ret 107044"
     steps:
       - "Step 1（环境锁定）：确认实测机为 Ascend910B4 (NpuArch=2201, 20 AIC / 40 AIV, 32 GiB HBM, 96 MiB L2, 192 KiB UB, 512 KiB L1, 1.5 GHz) + CANN 9.2.1，绝不混标为 910B3 或 9.1.0"
       - "Step 2（组 A/B/C 测绘）：完成 MB-01..MB-10；发现 MB-09 初版多 shape 混跑导致行标签偏移，立即改为每 shape 独立一次 msprof 重测全 8 shape（60 行，揭示 raw_ptr_u32==getset_u32 均锁死 0.26 GB/s）"
       - "Step 3（组 D/E 与自纠）：修复 MB-16 循环交织导致的 slice 缺失（分离循环重跑 36 行全 PASS，atom_ok=1, ws_ok=1）；在 MB-17 捕获 WholeReduceSum repeatTimes=256 静默返回 4096.00（4x 错误）；在 MB-18 锁定 256B False Sharing 边界（4B pitch 413.84 µs vs 256B 40.84 µs，差 10.13x）"
+      - "Step 4（V11 审计闭环与可复现归档）：修复 MB-09 Adds 对齐至 64/64 行零错位、修复 MB-05 首行 block_num=40 并补独立冷启 cold_first.csv、用 aclrtEventElapsedTime 查明 MIX_AIV_1_0 报 ret 107044、补 MB-02 真实设备 ELF >3.8 KiB 跨页与 5 .o 轮转、补 MB-12 2D 切分 / MB-15 unroll16 / MB-17 WholeReduceMax+BlockReduceSum，并将全套 .cpp 与 run_suite.py 入仓通过 910B4 冒烟验证"
     verified_at: "2026-12"
     source: "benchmarks/910b4_microbench/ENV_PROBE.txt"

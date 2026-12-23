@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-'''Validate V10 910B-series Ascend C++ pure-empirical datasets, archived benchmark CSVs, and README.md sync.'''
+'''Validate V11 910B-series Ascend C++ pure-empirical datasets, archived benchmark CSVs, and README.md sync.'''
 import argparse
 import json
 import re
@@ -180,6 +180,39 @@ def _check_scope_purity(item: dict, ctx: str, errors: list):
         errors.append(f"{ctx}: out-of-scope token {m.group(0)!r} forbidden in V10 (910B Ascend C++ only)")
 
 
+import csv as _csv
+
+
+def _validate_csv_integrity(root: Path, errors: list[str]) -> list[str]:
+    bench_dir = root / "benchmarks" / "910b4_microbench"
+    if not bench_dir.is_dir():
+        return []
+    files = sorted(str(p.relative_to(root)).replace("\\", "/") for p in bench_dir.rglob("*") if p.is_file())
+    for p in sorted(bench_dir.rglob("*.csv")):
+        rel = str(p.relative_to(root)).replace("\\", "/")
+        try:
+            with p.open(encoding="utf-8", newline="") as f:
+                rows = list(_csv.DictReader(f))
+        except Exception as exc:
+            errors.append(f"CSV parse failed for {rel}: {exc}")
+            continue
+        for i, r in enumerate(rows):
+            aiv = str(r.get("aiv_time_us", "")).strip()
+            hot = str(r.get("hot_us", "")).strip()
+            if aiv and hot:
+                try:
+                    if float(aiv) > float(hot) + 0.05:
+                        errors.append(f"CSV integrity violation in {rel} row {i}: aiv_time_us={aiv} > hot_us={hot}")
+                except ValueError:
+                    pass
+            if r.get("task_type") == "AI_VECTOR_CORE":
+                bd = str(r.get("block_dim", "")).strip()
+                bn = str(r.get("block_num", "")).strip()
+                if bd and bn and bd != bn:
+                    errors.append(f"CSV integrity violation in {rel} row {i}: block_dim={bd} != block_num={bn}")
+    return files
+
+
 def validate_all(root: Path = ROOT) -> tuple[dict, list[str]]:
     errors: list[str] = []
     data_dir = root / "data"
@@ -318,11 +351,12 @@ def validate_all(root: Path = ROOT) -> tuple[dict, list[str]]:
             errors.append("AGENTS.md: no '## OR-XX' operational rules found")
 
     datasets["_or_count"] = or_count
-    bench_dir = root / "benchmarks" / "910b4_microbench"
-    datasets["_bench_files"] = sorted(
+    datasets["_bench_files"] = _validate_csv_integrity(root, errors)
+    suite_dir = root / "benchmarks" / "suite"
+    datasets["_suite_files"] = sorted(
         str(p.relative_to(root)).replace("\\", "/")
-        for p in bench_dir.rglob("*") if p.is_file()
-    ) if bench_dir.is_dir() else []
+        for p in suite_dir.rglob("*") if p.is_file()
+    ) if suite_dir.is_dir() else []
     return datasets, errors
 
 
@@ -359,17 +393,18 @@ def render_readme(datasets: dict) -> str:
     limits = datasets["measured_hw_limits.yaml"]["items"]
     or_count = datasets.get("_or_count", 0)
     bench_files = datasets.get("_bench_files", [])
+    suite_files = datasets.get("_suite_files", [])
 
     all_items = redlines + skills + traces + limits
     fp_total, pv_total = _prov_counts(all_items)
     repos = _unique_repos(all_items)
 
     lines = [
-        "# Ascend Operator Empirical Hub（V10 · 910B 系列 Ascend C++ 底层微架构纯实测版）",
+        "# Ascend Operator Empirical Hub（V11 · 910B 系列 Ascend C++ 可复现纯实测版）",
         "",
-        "[![Validate V10 910B Pure-Empirical Data & README Sync](https://github.com/namelessmemory/ascend-operator-hub/actions/workflows/build-docs.yml/badge.svg)](https://github.com/namelessmemory/ascend-operator-hub/actions/workflows/build-docs.yml)",
+        "[![Validate V11 910B Pure-Empirical Data & README Sync](https://github.com/namelessmemory/ascend-operator-hub/actions/workflows/build-docs.yml/badge.svg)](https://github.com/namelessmemory/ascend-operator-hub/actions/workflows/build-docs.yml)",
         "",
-        f"> **诚实环境与口径声明**：V10 严格收敛至 **910B / Atlas-A2（`DAV_2201`）Ascend C++ 底层微架构**（彻底剔除 V9 中的 `910C/Atlas-A3`、`Ascend-950/Atlas-A5`、`310P`、`Triton` 与 `TileLang` 条目）。共 **{len(all_items)}** 条实测记录：其中本机云端 **Ascend 910B4（`20 AIC / 40 AIV`, `NpuArch=2201`, `32 GiB HBM`, `96 MiB L2`, `192 KiB UB`, `512 KiB L1`, `1.5 GHz`）+ `CANN 9.2.1`** 一手实测 `first_party` = **{fp_total}** 条（附 **{len(bench_files)}** 份原始 CSV/探针文件），公开可复核 `public_verified` = **{pv_total}** 条（来自 {', '.join(f'`{r}`' for r in repos)}）。**绝不把 `910B4 / CANN 9.2.1` 冒充为 `910B3 / CANN 9.1.0`。**",
+        f"> **诚实环境与口径声明**：V11 严格收敛至 **910B / Atlas-A2（`DAV_2201`）Ascend C++ 底层微架构**（彻底剔除 V9 中的 `910C/Atlas-A3`、`Ascend-950/Atlas-A5`、`310P`、`Triton` 与 `TileLang` 条目）。共 **{len(all_items)}** 条实测记录：其中本机云端 **Ascend 910B4（`20 AIC / 40 AIV`, `NpuArch=2201`, `32 GiB HBM`, `96 MiB L2`, `192 KiB UB`, `512 KiB L1`, `1.5 GHz`）+ `CANN 9.2.1`** 一手实测 `first_party` = **{fp_total}** 条（附 **{len(bench_files)}** 份原始 CSV/探针文件），公开可复核 `public_verified` = **{pv_total}** 条（来自 {', '.join(f'`{r}`' for r in repos)}）。**绝不把 `910B4 / CANN 9.2.1` 冒充为 `910B3 / CANN 9.1.0`。**",
         "",
         "## 目录",
         "- [数据总览](#数据总览)",
@@ -399,32 +434,33 @@ def render_readme(datasets: dict) -> str:
 
     lines.extend([
         f"| 原始微基准归档 | [benchmarks/910b4_microbench/](benchmarks/910b4_microbench/) | {len(bench_files)} 文件 | 100% 一手 910B4 原始 CSV | 磁盘存在且非空强校验 |",
+        f"| 可复现源码与脚本 | [benchmarks/suite/](benchmarks/suite/) | {len(suite_files)} 文件 | `mb01..mb18.cpp` + `run_suite.py` | 一键复跑 910B3/910B4 |",
         f"| 证据锚定操作规则 | [AGENTS.md](AGENTS.md) | {or_count} | 绑定库内实测 ID | 无独立 `knowledge/` 目录 |",
         "",
         "## 910B4（CANN 9.2.1）MB-01~MB-18 关键实测速查",
         "",
         "| 编号 | 测试主题 | 实测关键数值（ verbatim CSV ） | 原始文件 |",
         "| --- | --- | --- | --- |",
-        "| `MB-01` | 空核/32B 启动矩阵与 I-Cache 阶跃 | `empty_aiv bd=40`: `first=9.02 µs` / `hot=2.32 µs`（关闭 PMU `9.42 / 2.14 µs`）；`copy32_mix_aic bd=4`: `0.52 µs` | [MB-01](benchmarks/910b4_microbench/MB-01/results.csv) |",
-        "| `MB-02` | 模板 Key 数与合并 switch | `nkeys 1->48`: 编译 `7.004->11.187 s`, `.text 109,812->116,980 B`；合并 switch `hot 2.52/2.60->2.91/2.86 µs`（`+12.7%`） | [MB-02](benchmarks/910b4_microbench/MB-02/results.csv) |",
+        "| `MB-01` | 空核/32B 启动与 `MIX_AIV_1_0` | `empty_aiv bd=40`: `9.02/2.32 µs`；`copy32_mix_aic bd=4`: `0.52 µs`；`bisheng` 直启 `MIX_AIV_1_0` 报 **`ret 107044`** | [MB-01](benchmarks/910b4_microbench/MB-01/mix_aiv_timing.csv) |",
+        "| `MB-02` | 设备端 ELF 跨页 `switch` & 5 `.o` | `small_fn=904 B (x2k=0)` vs `big_switch_4k=3,836 B (x2k=2)`；5 `.o` 轮转 `hot=1.22 µs` | [MB-02](benchmarks/910b4_microbench/MB-02/device_elf_and_switch.csv) |",
         "| `MB-03` | TilingData 40 核广播争抢 | `dcp_full bd=40 aiv_mte2`: `<=4KB: 0.106-0.133 µs` -> `12KB: 0.4875 µs`（`3.77x`）；`scalar_16B` 恒 `2.50 µs` | [MB-03](benchmarks/910b4_microbench/MB-03/results.csv) |",
         "| `MB-04` | `header[0]/8` vs Host 预计算 | `bd=40 64KB`: `3.82->2.55 µs`（`-33.0%`）；`1MB`: `4.12->2.86 µs`（`-30.6%`） | [MB-04](benchmarks/910b4_microbench/MB-04/results.csv) |",
-        "| `MB-05` | 1D 搬运 Roofline | `16MB bd=40`: `11.391 µs`（`2,945.7 GB/s` L2）；`64MB bd=20`: `171.664 µs`（`781.86 GB/s`） | [MB-05](benchmarks/910b4_microbench/MB-05/results.csv) |",
+        "| `MB-05` | 1D Roofline + 独立冷启表 | 无 PMU `16MB`: 冷 `bd=20 32.94 µs` vs 热 `bd=40 11.08 µs (3,028.38 GB/s)`；`1MB` 冷 `bd=8 7.06 µs`（快 `2.35x`） | [cold](benchmarks/910b4_microbench/MB-05/cold_first.csv) |",
         "| `MB-06` | 2D `DataCopyPad` 非对齐悬崖 | `4MB st=0`：MTE3 `bl=4B` **`1,195.134 µs`（`375.83x`）** -> `32B` `3.36 µs`；MTE2 `32B` `81.351 µs`（`25.58x`）-> `512B` `3.22 µs` | [MB-06](benchmarks/910b4_microbench/MB-06/results.csv) |",
         "| `MB-07` | UB 流水深度与分槽事件 | `64MB bd=40`：`d=2 (80K/96K)` **`139.263-139.363 µs`（`963-964 GB/s`）** vs `d=6` `141.793 µs`（`+1.8%`） | [MB-07](benchmarks/910b4_microbench/MB-07/results.csv) |",
         "| `MB-08` | AIV vs AIC vs MIX | `DAV_2201` 无 `L1->GM DataCopy`；AIC 只读 `64MB`: `19.021 µs` vs AIV 读写 `145.282 µs` | [MB-08](benchmarks/910b4_microbench/MB-08/results.csv) |",
-        "| `MB-09` | 8 Shape 片上重排天梯 + `u8` | `f16_r3001_416B`: `gathermask_u16 41.50 GB/s` / `copy_or 37.39 GB/s` >> `raw_ptr==getset 0.26 GB/s`；`u8` `Or` 快 `2.01x` | [MB-09](benchmarks/910b4_microbench/MB-09/results.csv) |",
+        "| `MB-09` | 8 Shape 片上重排（64/64 零错位） | `f16_r3001_416B`: `gathermask_u16 39.53 GB/s` / `copy_or 38.25 GB/s` >> `raw_ptr==getset 0.26 GB/s`；`u8` `Or` 快 `2.01x` | [MB-09](benchmarks/910b4_microbench/MB-09/results.csv) |",
         "| `MB-10` | UB Bank 冲突奇偶步长 | `TransDataTo5HD` 偶数倍 `aiv_vec=1.805-1.808 µs` vs 奇数倍 `1.224 µs`（**`+48%`**）；`Gather<u32>` 精确 `2.00x` 快于 `u16` | [MB-10](benchmarks/910b4_microbench/MB-10/results.csv) |",
         "| `MB-11` | 多输入指针读取（`n=2..128`） | `loops=16 n=64`: `hoist 12.67 µs` < `gm 19.83` < `ub 23.25`；`n=128` 陡增至 `194.18-213.73 µs`（`15.3x`） | [MB-11](benchmarks/910b4_microbench/MB-11/results.csv) |",
-        "| `MB-12` | 行切分 vs 输入组切分 | `row` 5 组全胜，`rows=3072 bd=40`：`3.13 µs` vs `col_group 38.83 µs`（**`12.41x`**） | [MB-12](benchmarks/910b4_microbench/MB-12/results.csv) |",
+        "| `MB-12` | 行/列组/2D 切分 | `rows=3072 bd=40`: `row 3.13` < `2d_10x4 5.48` << `col 38.83 µs`；`n=128,r=64` `2d_10x4 2.82 µs` | [2D](benchmarks/910b4_microbench/MB-12/split_2d.csv) |",
         "| `MB-13` | 同步原语精确延迟表 | `PIPE_MTE2=2.112 ns`, `S_MTE3=2.239 ns`, `MTE2_V=2.708 ns`, `PIPE_V=3.873 ns`, `PIPE_ALL=4.107 ns`, `V_S=4.545 ns` | [MB-13](benchmarks/910b4_microbench/MB-13/results.csv) |",
         "| `MB-14` | 栈局部数组溢出阈值 | `aiv_scalar`: `0B=1.532`, `256B=3.681` -> **`512B=19.006 µs`（`5.17x` 跳变）** | [MB-14](benchmarks/910b4_microbench/MB-14/results.csv) |",
-        "| `MB-15` | CANN 9.2.1 红线探针 | 6 宽度单字节核 `PASS`；`+16B DataCopy` `rc=0`；`noinline` 冷热 `PASS`（`2.79` vs `2.71 µs`） | [MB-15](benchmarks/910b4_microbench/MB-15/results.csv) |",
+        "| `MB-15` | 版本探针 & `#pragma unroll(16)` | `noinline`/`+16B` 均通过；`unroll16` `1,372 B`（`+28.5%`）较 `nounroll` `vec -7.4%`、`scal -18.8%` | [unroll](benchmarks/910b4_microbench/MB-15/unroll_abba.csv) |",
         "| `MB-16` | `SetAtomicAdd` vs Workspace | `k=40 4KB FP32`: 单核 `atomic_all 3.34 µs`（`exact=640.0`）vs 两阶段 `2.73+4.17=6.90 µs`（**快 `2.07x`**） | [MB-16](benchmarks/910b4_microbench/MB-16/results.csv) |",
-        "| `MB-17` | Vector 归约与 `uint8_t` 坑 | `L=4096 halving 1.78` vs `reduce_fp32 2.87 µs`；**`WholeReduceSum reps=256` 静默返回 `4096.00`** | [MB-17](benchmarks/910b4_microbench/MB-17/results.csv) |",
+        "| `MB-17` | Vector 归约与 `WholeReduceMax`/`BlockReduce` | `L=4096 BlockReduceSum vec=0.169` vs `WholeReduceSum 0.341 µs`（`2.02x`）；**`reps=256` 静默返回 `4096.00`** | [extra](benchmarks/910b4_microbench/MB-17/extra_reduce.csv) |",
         "| `MB-18` | 40 核 False Sharing 边界 | `p=4B 413.84 µs (10.13x)` -> `32B 168.6 µs (4.13x)` -> `128B 51.7 µs (1.27x)` -> **`256B 40.8 µs (1.00x)`** | [MB-18](benchmarks/910b4_microbench/MB-18/results.csv) |",
         "",
-        "> **注（数据诚实说明）**：`MB-09` 的 `gather_u16_adds` 在 `row_bytes % 32 != 0`（`row_u16 % 8 != 0`）的 4 个 Shape 上未产出 `op_summary` 记录，故 `MB-09/results.csv` 共 60 条有效实测行（其余 7 种原语覆盖全部 8 Shape）。",
+        "> **一键复跑（`Ascend 910B3 + CANN 9.1.0` 或 `910B4 + CANN 9.2.1`）**：源码与零依赖脚本已全部归档至 [`benchmarks/suite/`](benchmarks/suite/)，在目标机执行 `source /usr/local/Ascend/cann/set_env.sh && python3 benchmarks/suite/run_suite.py --out-dir benchmarks/910b3_microbench` 即可生成同口径对照数据。",
         "",
         "## Agent 快速检索",
         "",
@@ -520,7 +556,7 @@ def render_readme(datasets: dict) -> str:
 
 def run_self_test() -> int:
     cases = []
-    with tempfile.TemporaryDirectory(prefix="hub_v10_selftest_") as tmp:
+    with tempfile.TemporaryDirectory(prefix="hub_v11_selftest_") as tmp:
         root = Path(tmp)
         (root / "data").mkdir()
         (root / "benchmarks" / "910b4_microbench" / "MB-01").mkdir(parents=True)
@@ -608,12 +644,19 @@ def run_self_test() -> int:
         assert any("out-of-scope token" in e for e in errs), errs
         cases.append("non-910B scope violation rejected")
 
-    print(f"[OK] Gate self-tests passed ({len(cases)}/6): {', '.join(cases)}")
+        write_base()
+        bad_csv = root / "benchmarks" / "910b4_microbench" / "MB-01" / "results.csv"
+        bad_csv.write_text("hot_us,aiv_time_us\n1.50,3.30\n", encoding="utf-8")
+        _, errs = validate_all(root)
+        assert any("CSV integrity violation" in e for e in errs), errs
+        cases.append("corrupt CSV (aiv_time>hot_us) rejected")
+
+    print(f"[OK] Gate self-tests passed ({len(cases)}/7): {', '.join(cases)}")
     return 0
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Validate V10 910B Ascend C++ pure-empirical datasets and build README.md")
+    parser = argparse.ArgumentParser(description="Validate V11 910B Ascend C++ pure-empirical datasets and build README.md")
     parser.add_argument("--check", action="store_true", help="Verify README.md is up to date without overwriting")
     parser.add_argument("--self-test", action="store_true", help="Run negative unit tests against validation gates")
     args = parser.parse_args()
@@ -636,7 +679,7 @@ def main() -> int:
         if current != rendered:
             print("[ERROR] README.md is out of sync with data/. Run: python scripts/build_readme.py", file=sys.stderr)
             return 1
-        print("[OK] V10 910B pure-empirical schemas, benchmark CSVs, scope purity & README.md sync verified.")
+        print("[OK] V11 910B pure-empirical schemas, benchmark CSVs, scope purity & README.md sync verified.")
         return 0
 
     README_PATH.write_text(rendered, encoding="utf-8", newline="\n")

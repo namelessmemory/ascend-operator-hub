@@ -1,4 +1,4 @@
-name: Validate V10 910B Pure-Empirical Data & README Sync
+name: Validate V11 910B Pure-Empirical Data & README Sync
 
 on:
   push:
@@ -29,13 +29,13 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Validate V10 910B schemas, benchmark CSVs, scope purity, and README sync
+      - name: Validate V11 910B schemas, benchmark CSVs, scope purity, and README sync
         run: python scripts/build_readme.py --check
-      - name: Run 6/6 negative gate self-tests
+      - name: Run 7/7 negative gate (incl. CSV integrity) self-tests
         run: python scripts/build_readme.py --self-test
       - name: Validate empirical freshness and benchmark artifacts (offline)
         run: python scripts/check_freshness.py --offline --json
-      - name: Smoke test V10 query CLI
+      - name: Smoke test V11 query CLI
         run: |
           python scripts/query_hub.py --redlines --soc 910B4 --cann 9.2.1 --json > /dev/null
           python scripts/query_hub.py --redlines --soc 910B --cann 9.2.0.B020 --json > /dev/null

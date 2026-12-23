@@ -56,10 +56,10 @@ items:
     provenance: "first_party"
     soc: ["Ascend910B4", "910B4", "910B", "Atlas-A2"]
     metric_class: "compile_icache"
-    measured_value: "compile 7.004 s -> 11.187 s (+59.7%); bin 377,512 B -> 559,600 B; .text 109,812 B -> 116,980 B (+7.0 KiB); hot 2.45 -> 2.50 µs"
-    measurement_context: "910B4 CANN 9.2.1 MB-02 固定 32B 拷贝核编译 {1,4,8,16,32,48} 个独立模板 Key（均未跨 2 KiB 单函数页）"
+    measured_value: "nkeys 1->48: compile 7.004 s -> 11.187 s; dev ELF small_fn=904 B (x2k=0) vs big_switch_4k=3,836 B (x2k=2, addr=0x388); 5-TU 976 B each hot=1.22 µs"
+    measurement_context: "910B4 CANN 9.2.1 MB-02 V11 结合 --cce-aicore-only readelf -sW 设备侧真符号与跨 2 KiB 页实测"
     verified_at: "2026-12"
-    source: "benchmarks/910b4_microbench/MB-02/results.csv"
+    source: "benchmarks/910b4_microbench/MB-02/device_elf_and_switch.csv"
 
   - id: "HW-910B4-TILING-CLIFF-001"
     title: "910B4 40 核 GM TilingData 广播读取争抢拐点"
@@ -76,7 +76,7 @@ items:
     provenance: "first_party"
     soc: ["Ascend910B4", "910B4", "910B", "Atlas-A2"]
     metric_class: "bandwidth_roof"
-    measured_value: "L2 (16 MB, bd=40): 2,945.7 GB/s (11.391 µs); HBM (64 MB, d=2 UB 80K/96K): 963.08-963.77 GB/s (139.263-139.363 µs)"
+    measured_value: "L2 (16 MB, bd=40, no-PMU): 3,028.38 GB/s (11.08 µs, cold bd=20 32.942 µs); PMU: 2,945.7 GB/s (11.391 µs); HBM (64 MB, d=2): 963.08-963.77 GB/s (139.263-139.363 µs)"
     measurement_context: "910B4 CANN 9.2.1 MB-05（单次直搬）与 MB-07（40 核流水深度 d=1..6）；双向 2x16 MB=32 MB 命中 96 MiB L2，2x64 MB=128 MB 溢出至 HBM"
     verified_at: "2026-12"
     source: "benchmarks/910b4_microbench/MB-07/results.csv"

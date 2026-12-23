@@ -1,5 +1,5 @@
 section: "910B 系列（Atlas A2）Ascend C++ 量化经验三元组（Empirical Skills σ = (c, s, e)）"
-description: "严格限定 910B / Atlas-A2 Ascend C++ 底层微架构；27 条全 L1 实测记录（9 条公开可复核 + 18 条本机云端 910B4 CANN 9.2.1 一手实测，覆盖 MB-01..MB-18 全部核心维度）。"
+description: "严格限定 910B / Atlas-A2 Ascend C++ 底层微架构；30 条全 L1 实测记录（9 条公开可复核 + 21 条本机云端 910B4 CANN 9.2.1 一手实测，含 V11 补测与完整可复现源码）。"
 items:
   # --- 公开可复核 910B Ascend C++ 正例（6 条）---
   - id: "KS-CAST-001"
@@ -168,9 +168,9 @@ items:
     op_class: ["dma", "tiling", "roofline"]
     condition: "1D 连续 GM->UB->GM 拷贝需按总字节数选择最优 BlockDim 与 DataCopy/DataCopyPad"
     strategy: "按实测甜点表动态选核：<=4KB 用 bd=1，32-64KB 用 bd=4，256KB 用 bd=8，1MB 用 bd=20，4-16MB 用 bd=40；超过 L2 容量（双向 2xD > 96 MiB）时关注 HBM 带宽墙（20 核优于 40 核）"
-    evidence: "910B4 CANN 9.2.1 MB-05 实测：4KB bd=1 hot=1.16 µs，64KB bd=4 1.45 µs，1MB bd=20 2.601 µs，16MB bd=40 DataCopy 11.391 µs（2,945.7 GB/s L2），64MB bd=20 171.664 µs（781.86 GB/s）vs bd=40 194.264 µs（690.9 GB/s）"
+    evidence: "910B4 CANN 9.2.1 MB-05 实测（含独立冷启 cold_first.csv，msprof --ai-core=off）：冷启 optimal_blocks_for_first 在 4KB=bd1（3.92 µs vs bd40 12.12 µs，3.09x）、1MB=bd8（7.06 µs vs bd40 16.56 µs，2.35x）、4MB=bd20（13.64 µs）、16MB=bd20（32.942 µs vs hot bd40 11.08 µs / 3,028.38 GB/s）；热态 64MB bd=20 171.664 µs（781.86 GB/s）优于 bd=40 194.264 µs"
     verified_at: "2026-12"
-    source: "benchmarks/910b4_microbench/MB-05/results.csv"
+    source: "benchmarks/910b4_microbench/MB-05/cold_first.csv"
 
   - id: "KS-B4-PIPE-001"
     title: "910B4 UB 流水 depth=2（80K/96K 槽）吞吐最优，EVENT0 与分槽事件差异 <0.5%"
@@ -196,7 +196,7 @@ items:
     op_class: ["reorder", "ub", "vector"]
     condition: "非对齐多行拼接在 1D MTE2 读入 UB 后需选择片上重排原语再 1D MTE3 写出"
     strategy: "优先选用 GatherMask<u16> 或 Copy+Or 拼缝；次选 4B 对齐 Gather<u32>；避免逐行 Adds 滑动偏移的 Gather<u16>"
-    evidence: "910B4 CANN 9.2.1 MB-09 独立重测（f16_r3001_416B, 64 rows, 26,624 B）：gathermask_u16 1.82 µs（41.50 GB/s, 27.67 B/cyc）> copy_or_stitch 1.73 µs（37.39 GB/s, 24.93 B/cyc）> gather_u32_pre 2.48 µs（20.45 GB/s）> transdata_5hd 2.64 µs（10.42 GB/s）> gather_u16_pre 5.83 µs（9.19 GB/s）> gather_u16_adds 7.47 µs（4.24 GB/s）"
+    evidence: "910B4 CANN 9.2.1 MB-09 V11 零错位 64 行重测（f16_r3001_416B, 64 rows, 26,624 B）：gathermask_u16 1.80 µs（39.53 GB/s, 26.35 B/cyc）> copy_or_stitch 1.77 µs（38.25 GB/s, 25.50 B/cyc）> gather_u32_pre 2.44 µs（20.50 GB/s）> transdata_5hd 2.62 µs（10.35 GB/s）> gather_u16_pre 5.941 µs（9.10 GB/s）> gather_u16_adds 7.47 µs（4.10 GB/s）"
     verified_at: "2026-12"
     source: "benchmarks/910b4_microbench/MB-09/results.csv"
 
@@ -295,9 +295,9 @@ items:
     op_class: ["icache", "launch", "tiling"]
     condition: "为减少符号数量而把多分支热路径合并进单一 switch 大核函数"
     strategy: "热路径保持独立紧凑小核函数，避免增大函数体积与指令 cache miss"
-    evidence: "910B4 CANN 9.2.1 MB-02 ABBA 交替实测：standalone_A1/A2 hot=2.52/2.60 µs（icache_miss 0.260/0.209）vs merged_B1/B2 hot=2.91/2.86 µs（icache_miss 0.415/0.422，慢 +12.7%）"
+    evidence: "910B4 CANN 9.2.1 MB-02 V11 真实设备侧 ELF 实测（--cce-aicore-only readelf -sW）：small_fn 904 B（x2k=0, A1/A2 hot=2.49/1.19 µs）vs big_switch_4k 3,836 B（addr=0x388, x2k=2, B1=2.74 µs ic_miss=0.28 / B2=1.22 µs）；同批 5 个独立 .o TU（各 976 B，总 4.88 KiB）轮转 hot=1.22 µs vs single_tu_k0=1.26 µs（均驻留 L1 I-Cache）"
     verified_at: "2026-12"
-    source: "benchmarks/910b4_microbench/MB-02/results.csv"
+    source: "benchmarks/910b4_microbench/MB-02/device_elf_and_switch.csv"
 
   - id: "KS-B4-TILING-001"
     title: "反例警示：40 核同时 DataCopyPad 整块读取 8-12 KB TilingData 导致 aiv_mte2 跳涨 3.77x"
@@ -337,7 +337,7 @@ items:
     op_class: ["ub", "scalar", "reorder"]
     condition: "企图用 __ubuf__ uint32_t* 裸指针循环代替 LocalTensor::GetValue/SetValue 做片上重排"
     strategy: "禁止用标量循环做大块片上数据搬运重排；改用向量原语 GatherMask / Copy+Or / Gather<u32>"
-    evidence: "910B4 CANN 9.2.1 MB-09 独立重测（f16_r3001_416B, 26,624 B）：raw_ptr_u32 103.023 µs vs getset_u32 103.222 µs（同为 0.26 GB/s / 0.17 B/cyc，零加速，较 copy_or_stitch 1.73 µs 慢 59.5x）；全大 Shape 均稳定锁死 0.26 GB/s"
+    evidence: "910B4 CANN 9.2.1 MB-09 V11 零错位 64 行重测（f16_r3001_416B, 26,624 B）：raw_ptr_u32 103.203 µs vs getset_u32 103.242 µs（同为 0.26 GB/s / 0.17 B/cyc，零加速，较 copy_or_stitch 1.77 µs 慢 58.3x）；全大 Shape 均稳定锁死 0.26 GB/s"
     verified_at: "2026-12"
     source: "benchmarks/910b4_microbench/MB-09/results.csv"
 
@@ -382,3 +382,44 @@ items:
     evidence: "910B4 CANN 9.2.1 MB-18 实测（40 核 x 256 iters，延迟 100% 由 pitch 决定）：p=4B 413.838 µs（10.13x），p=16B 330.387-330.516 µs（8.09x），p=32B 168.554-168.794 µs（4.13x），p=64B 95.072-95.232 µs（2.33x），p=128B 51.50-51.83 µs（1.27x）-> p=256B 40.762-40.892 µs（1.00x）"
     verified_at: "2026-12"
     source: "benchmarks/910b4_microbench/MB-18/results.csv"
+  - id: "KS-B4-SPLIT2D-001"
+    title: "910B4 多路输入 2D 切分对照：高输入路数（n=128）可小幅领先行切分，长行数仍以行切分为王"
+    kind: "verified"
+    evidence_grade: "L1"
+    provenance: "first_party"
+    soc: ["Ascend910B4", "910B4", "910B", "Atlas-A2"]
+    cann_versions: ["9.2.1"]
+    op_class: ["tiling", "dma", "multicore"]
+    condition: "多路输入拼接在 40 核下权衡 row_split、col_group 与 2D (10x4) 切分"
+    strategy: "rows 大（如 3072）坚持纯 row_split；n 很大而 rows 较浅（如 n=128, rows=64, w=64）可评估 2D 切分"
+    evidence: "910B4 CANN 9.2.1 MB-12 V11 实测（bd=40）：n=32,rows=3072,w=16 下 row 3.13 µs < 2d_10x4 5.48 µs << col_group 38.83 µs；n=128,rows=64,w=64 下 2d_10x4 2.82 µs 优于 row 2.90 µs 与 col_group 3.00 µs"
+    verified_at: "2026-12"
+    source: "benchmarks/910b4_microbench/MB-12/split_2d.csv"
+
+  - id: "KS-B4-UNROLL-001"
+    title: "910B4 #pragma unroll(16) 以 +28.5% 设备代码体积换取 vec -7.4% 与热态 scalar -18.8%"
+    kind: "verified"
+    evidence_grade: "L1"
+    provenance: "first_party"
+    soc: ["Ascend910B4", "910B4", "910B", "Atlas-A2"]
+    cann_versions: ["9.2.1"]
+    op_class: ["compiler", "icache", "vector"]
+    condition: "紧凑 16 步向量内循环评估 #pragma unroll(16) 与 #pragma nounroll 的体积-性能权衡"
+    strategy: "函数体远小于 L1 I-Cache 时开启适度 unroll 削减标量循环控制开销；留意跨 2 KiB 页边界"
+    evidence: "910B4 CANN 9.2.1 MB-15 V11 设备 ELF ABBA 实测：unroll16 dev_sym=1,372 B（x2k=0, vec=0.462 µs, 热态 scal=0.4095 µs）vs nounroll dev_sym=1,068 B（x2k=1, vec=0.499 µs, 热态 scal=0.504 µs）；体积 +28.5%、vec -7.4%、scal -18.8%"
+    verified_at: "2026-12"
+    source: "benchmarks/910b4_microbench/MB-15/unroll_abba.csv"
+
+  - id: "KS-B4-BLKRED-001"
+    title: "910B4 L=4096 归约原语：BlockReduceSum 向量相位比 WholeReduceSum 快 2.02x；WholeReduceMax 精确通过"
+    kind: "verified"
+    evidence_grade: "L1"
+    provenance: "first_party"
+    soc: ["Ascend910B4", "910B4", "910B", "Atlas-A2"]
+    cann_versions: ["9.2.1"]
+    op_class: ["reduce", "vector"]
+    condition: "单核 FP32 长度 L=8..4096（严格保持 repeatTimes<=64）选择 BlockReduceSum / WholeReduceSum / WholeReduceMax"
+    strategy: "需要压低纯 Vector 阶段耗时时优先评估 BlockReduceSum（L=4096 实测 0.169 µs）或 halving_fold_fp32；最大值归约 WholeReduceMax 全长度精确"
+    evidence: "910B4 CANN 9.2.1 MB-17 V11 实测（L=4096, 精确值 4096.00）：block_reduce_sum_fp32 aiv_vec=0.169 µs（hot=3.07 µs）vs whole_reduce_sum_fp32 aiv_vec=0.341 µs（快 2.02x）；whole_reduce_max_fp32 L=8..4096 全精确（L=4096 hot=3.19 µs, vec=0.327 µs）"
+    verified_at: "2026-12"
+    source: "benchmarks/910b4_microbench/MB-17/extra_reduce.csv"
