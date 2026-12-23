@@ -1,5 +1,5 @@
 section: "公开可复核 L1 量化经验三元组（Empirical Skills σ = (c, s, e)）"
-description: "全部条目均为 L1 实测对比（public_verified），附文件级溯源链接与真实 before/after 量化指标；已清退所有无公开日志样例与泛化手册规则。"
+description: "40 条 100% L1 公开实测条目（27 verified + 13 anti_pattern），覆盖 RMSNorm/L1-Norm/IndexedNorm、SoftFP8/FP4/INT8 量化、TopK/BlockMax、RoPE+Hadamard、Grouped Conv、Triton/TileLang BiShengIR、Attention/MLA/QSA/GDN/MoE。"
 items:
   - id: "KS-CAST-001"
     title: "causal_conv1d FP32 cast-once 环形复用 + 均分 MAX_DIM_TILE_SIZE"
@@ -183,6 +183,202 @@ items:
     verified_at: "2026-12"
     source: "https://github.com/DAGroup-PKU/ResearchBoost-Agent/blob/ascend/Faster-Qwen38-Next-Flash-Ascend/README.md"
 
+  - id: "KS-NORM-001"
+    title: "Ascend 950 TileLang SimdVF 单遍融合 Grouped Gemma RMSNorm 与 hc_combine_and_norm"
+    kind: "verified"
+    evidence_grade: "L1"
+    provenance: "public_verified"
+    soc: ["Ascend-950", "Atlas-A5"]
+    cann_versions: ["9.2.0+"]
+    op_class: ["rmsnorm", "norm", "fusion"]
+    condition: "原 grouped_gemma_rmsnorm 需两遍读取（先物化 weight+1.0 再调 npu_rms_norm），且 hc_combine 后需回写 HBM 再进下一层 RMSNorm"
+    strategy: "改用 TileLang SimdVF + S.vdupv 精确无掩码分块单遍计算 (1+w) 融合，并把下一层 RMSNorm 融进 hc_combine_and_norm（2->1 核）"
+    evidence: "sgl-kernel-npu#1134（950PR, CANN 9.2.0, tilelang 0.1.16）：grouped_gemma_rmsnorm R=16 3.41 -> 2.54 µs（1.34x），R=512 冷 HBM 58.8 -> 39.3 µs（1.50x）；hc_combine_and_norm 8.03 -> 4.47 µs（1.80x）；E2E c=16 105.24 -> 473.97 tok/s（4.50x）"
+    verified_at: "2026-12"
+    source: "https://github.com/sgl-project/sgl-kernel-npu/pull/1134"
+
+  - id: "KS-NORM-002"
+    title: "MoE 路由权重 FP32 L1 Norm 向量化：按原始宽度加载 2D 8 行 Tile"
+    kind: "verified"
+    evidence_grade: "L1"
+    provenance: "public_verified"
+    soc: ["910C", "Atlas-A3"]
+    cann_versions: ["9.3.0.P253"]
+    op_class: ["rmsnorm", "norm", "moe", "vector"]
+    condition: "SGLang NPU MoE router l1_norm 逐行循环归约路由权重（宽度通常 2-13）导致向量利用率低"
+    strategy: "以原始路由宽度构造最多 8 行的 2D Tile（目标约 1,024 元素/tile），FP32 签名求和与除法后展平连续写回，不把 batch 标为 constexpr"
+    evidence: "sgl-kernel-npu#1206（A3, CANN 9.3.0.P253）：21 个 FP32 shape 交替 4 对 A/B 实测 84/84 配对全胜，中位降幅 -40.72%（4096x8: 16.020 -> 4.532 µs -71.87%，1x8: 2.546 -> 1.242 µs -51.15%）"
+    verified_at: "2026-12"
+    source: "https://github.com/sgl-project/sgl-kernel-npu/pull/1206"
+
+  - id: "KS-NORM-003"
+    title: "Indexed Gated RMSNorm（tl.int32 偏移）融合 PCP Token 重排"
+    kind: "verified"
+    evidence_grade: "L1"
+    provenance: "public_verified"
+    soc: ["910C", "Atlas-A3"]
+    cann_versions: ["9.2.0+"]
+    op_class: ["rmsnorm", "norm", "fusion"]
+    condition: "GLM-5.3-Flash KDA PCP 路径先执行 gated RMSNorm 再单独按 token_indices 抽行重排"
+    strategy: "在 gated RMSNorm 内直接读取 PCP 索引表并按 rank 顺序输出，内部将 token IDs 与行/元素偏移全程 cast 为 tl.int32 复用缓冲"
+    evidence: "vllm-ascend#26934（A3, BF16 [1,T,4,128], 选 ceil(T/8) 行，bit-exact）：T=512 134.60 -> 111.82 µs（1.20x），T=4096 161.32 -> 111.87 µs（1.44x），T=24576 875.31 -> 113.13 µs（7.74x）"
+    verified_at: "2026-12"
+    source: "https://github.com/vllm-project/vllm-ascend/pull/26934"
+
+  - id: "KS-QUANT-001"
+    title: "CATLASS SoftFP8 W8A16 Matmul/GMM：5 指令位运算反量化 + L2 B-Strip 复用 + LPT 调度"
+    kind: "verified"
+    evidence_grade: "L1"
+    provenance: "public_verified"
+    soc: ["910C", "Atlas-A3"]
+    cann_versions: ["9.2.1"]
+    op_class: ["quant", "matmul", "moe", "cube"]
+    condition: "Atlas A3 运行 SoftFP8 W8A16 矩阵乘与偏斜 GroupedMatmul 时受限于反量化 AIV 比例过高与 HBM 重复读取"
+    strategy: "无 workspace 5 指令位级 E4M3FN->FP16 + Level-0 NORMAL 模式 + L2 常驻 B-strip 复用（<=96 MB / <=79 MB）+ 一次性 FP8 权重配 CACHE_MODE_DISABLE + 降序 M LPT 专家调度"
+    evidence: "sgl-kernel-npu#1137（Ascend910_9382, CANN 9.2.1）：MM Prefill (1024,7168,7168) 865.3 -> 405.7 µs（2.13x, aic_mac 0.379->0.809）；prefill_m2048 达 290.1 TFLOPS（98.5% BF16）；GMM Skewed 2856.6 -> 2122.6 µs（1.35x, 最高 2.82x）；Qwen2.5-7B 显存 14.24 -> 8.13 GB（PPL 23.1890 vs 23.2577）"
+    verified_at: "2026-12"
+    source: "https://github.com/sgl-project/sgl-kernel-npu/pull/1137"
+
+  - id: "KS-QUANT-002"
+    title: "融合 Triton 成对 K/V FP4 伪量化核（60/48 任务合并为 1 核且 bit-exact）"
+    kind: "verified"
+    evidence_grade: "L1"
+    provenance: "public_verified"
+    soc: ["910C", "Atlas-A3", "Ascend-950", "Atlas-A5"]
+    cann_versions: ["9.2.0"]
+    op_class: ["quant", "attention", "kv"]
+    condition: "Qwen4 压缩 KV 缓存 FP4 伪量化以未融合 PyTorch 分别处理 K/V，单次调用发射 60（A3）/ 48（A5）个设备任务"
+    strategy: "单次 Triton launch 同时处理连续 K 和 V，每 16 元素独立计算 E4M3FN scale 并在 FP32 内精确模拟 E4M3FN 舍入"
+    evidence: "sgl-kernel-npu#1261（CANN 9.2.0, atol=0/rtol=0）：A3 [32,512] 198.273 -> 6.252 µs（31.71x）、[1024,512] 479.858 -> 70.000 µs（6.86x）；A5 [32,512] 102.843 -> 2.973 µs（34.60x）、[1024,512] 164.174 -> 21.103 µs（7.78x）"
+    verified_at: "2026-12"
+    source: "https://github.com/sgl-project/sgl-kernel-npu/pull/1261"
+
+  - id: "KS-ROPE-001"
+    title: "DSA Indexer 融合 RMSNorm/LayerNorm + 部分 RoPE + Cube Hadamard + INT8 动态量化"
+    kind: "verified"
+    evidence_grade: "L1"
+    provenance: "public_verified"
+    soc: ["910C", "Atlas-A3"]
+    cann_versions: ["9.1.0"]
+    op_class: ["rope", "quant", "rmsnorm", "fusion"]
+    condition: "DSA Lightning Indexer 预处理每层 Q/K 路径拆分为 4-6 个小核（Norm -> split -> RoPE -> cat -> Hadamard -> INT8 quant），60-78 层发射开销显著"
+    strategy: "用 Triton 将 128 维 K 行一次切为 [idx0(32), idx1(32), nope(64)] 驻留寄存器，融合 Norm + 部分 RoPE + 16x128 Cube tl.dot Hadamard + 对称 INT8 量化（4-6 -> 1 核）"
+    evidence: "sgl-kernel-npu#1197（910C, CANN 9.1.0, Triton 3.2.0）：4-6 -> 1 核，dsv32-prefill-b256 RMSNorm+NeoX+Hadamard+INT8 仅 15.237 µs，dsv32-decode-b16-h64 23.148 µs，rope-only-bf16 3.108 µs（20/20 测例通过）"
+    verified_at: "2026-12"
+    source: "https://github.com/sgl-project/sgl-kernel-npu/pull/1197"
+
+  - id: "KS-TOPK-001"
+    title: "Ascend 950 TileLang candidate_block_max 加速 C1 Indexer TopK 预筛选"
+    kind: "verified"
+    evidence_grade: "L1"
+    provenance: "public_verified"
+    soc: ["Ascend-950", "Atlas-A5"]
+    cann_versions: ["9.2.0"]
+    op_class: ["topk", "indexer", "reduce"]
+    condition: "DeepSeek V4.1 C1 indexer 在 32K-131K 宽度下对 BF16 分数按 block=8/16 做带因果长度约束的块最大值归约"
+    strategy: "在 arch35 使用 TileLang 按 1024B 对齐输出行并显式将最新可见块置为 +inf、历史上限钳制至 BF16 有限最大值"
+    evidence: "sgl-kernel-npu#1258（950DT, CANN 9.2.0, NPUGraph 10 轮交替中位）：128x131072 block=8 95.34 -> 18.15 µs（5.25x），block=16 48.42 -> 16.92 µs（2.86x）；32x65536 block=8 31.26 -> 15.14 µs（2.06x）"
+    verified_at: "2026-12"
+    source: "https://github.com/sgl-project/sgl-kernel-npu/pull/1258"
+
+  - id: "KS-QSA-002"
+    title: "Two-Loop 无掩码 Cube Triton + TileLang MixedKernel 解除 QSA 稀疏 Gather 瓶颈"
+    kind: "verified"
+    evidence_grade: "L1"
+    provenance: "public_verified"
+    soc: ["Ascend-950", "Atlas-A5"]
+    cann_versions: ["9.2.0"]
+    op_class: ["attention", "cube", "dma"]
+    condition: "Ascend 950 上 QSA 稀疏注意力用单循环 masked 间接 tl.load 时被 BiShengIR 降级至标量/VSEL，且 1-slot 离散搬运打满 MTE2"
+    strategy: "拆为连续全块仿射 MTE2 + 非掩码安全槽位双循环，TileLang 关闭动态 CV pipelining 并合并 4-slot 2 KB burst DMA"
+    evidence: "sgl-kernel-npu#1134（950PR, CANN 9.2.0）：prefill512 7,649.3 -> 377 µs（20.3x）；MixedKernel 使 aiv_mte2 降 51x（71.7% -> 1.4%，108.7 -> 69.4 µs）；4-slot burst 使 decode16 rand4 422.3 -> 232.6 µs（1.82x）"
+    verified_at: "2026-12"
+    source: "https://github.com/sgl-project/sgl-kernel-npu/pull/1134"
+
+  - id: "KS-CONV-001"
+    title: "DFlash2 分组 2-tap 卷积：跨请求行复用 1,024 通道 Tile 基向量"
+    kind: "verified"
+    evidence_grade: "L1"
+    provenance: "public_verified"
+    soc: ["910C", "Atlas-A3"]
+    cann_versions: ["9.2.0+"]
+    op_class: ["conv1d", "specdecode", "fusion"]
+    condition: "Qwen3.8 DFlash2 分组 2-tap 卷积（BF16/FP16, H%1024==0）存在重复系数加载与首行 tl.where 归一化开销"
+    strategy: "按 2D (group, channel) 偏移每 1,024 通道 tile 仅加载一次基向量并跨请求所有行复用广播系数，每次循环展开 2 步且首行跳过第 2 tap"
+    evidence: "vllm-ascend#26978（A3, H=5120, 350.2M BF16 bit-exact）：单算子 width=4..32 提速 35.65x-57.85x（width=32: 2,419.10 -> 41.82 µs）；TP4 Qwen3.8-27B E2E c=32 1,009.81 -> 1,137.93 tok/s（+12.69%），GSM8K 持平 1,276/1,319"
+    verified_at: "2026-12"
+    source: "https://github.com/vllm-project/vllm-ascend/pull/26978"
+
+  - id: "KS-GATHER-001"
+    title: "HY4 A5 Decode：32 行 packed gather 跳过全负空块 + 4 层融合 INT8 Engram + Quant MLA Prolog"
+    kind: "verified"
+    evidence_grade: "L1"
+    provenance: "public_verified"
+    soc: ["Ascend-950", "Atlas-A5"]
+    cann_versions: ["9.3.0.P253"]
+    op_class: ["gather", "attention", "quant", "decode"]
+    condition: "HY4 Flash PD Decode 在 8x Ascend 950DT 上存在逐请求 IndexPool 更新、全负 padding 空块无效读取与 4 次分离 Engram 查表"
+    strategy: "批量更新 2/4/8 请求 IndexPool，packed C8 gather 保持 32 行/tile 并跳过全负空块，融合 4 层 INT8 Engram 与 SWA Quant MLA Prolog"
+    evidence: "vllm-ascend#27079（8x950DT, CANN 9.3.0.P253）：4 层 Engram T=48 145.951 -> 56.579 µs（-61.23%）；MLA Prolog T=1 33.698 -> 24.761 µs（-26.52%）；端到端 c=32 稳态 3,147.49 -> 3,769.47 tok/s（+19.76%），TPOT 9.145 -> 7.362 ms（-19.50%）"
+    verified_at: "2026-12"
+    source: "https://github.com/vllm-project/vllm-ascend/pull/27079"
+
+  - id: "KS-DISPATCH-001"
+    title: "纯推理 CANN Wrapper 入口对 requires_grad 输入执行 detach() 留在推理快路径"
+    kind: "verified"
+    evidence_grade: "L1"
+    provenance: "public_verified"
+    soc: ["910C", "Atlas-A3"]
+    cann_versions: ["9.2.0"]
+    op_class: ["dispatch", "sinkhorn", "mhc"]
+    condition: "mhc_pre_sinkhorn / mhc_post / mhc_pre_dpskv4 / mhc_post_dpskv4 等纯推理算子在 inference_mode 下接收到 grad-marked 输入"
+    strategy: "在分发 CANN backend 前仅对 requires_grad==True 的输入执行 detach()，无梯度与 None 输入零拷贝透传"
+    evidence: "sgl-kernel-npu#1210（A3, CANN 9.2, A/B/A/B）：T=128 mhc_pre_sinkhorn 135.17 -> 69.29 µs（1.95x），mhc_pre_dpskv4 135.07 -> 72.99 µs（1.85x），T=16 mhc_post 54.42 -> 38.87 µs（1.40x）"
+    verified_at: "2026-12"
+    source: "https://github.com/sgl-project/sgl-kernel-npu/pull/1210"
+
+  - id: "KS-META-001"
+    title: "DSA-CP 跨 Attention Group 元数据缓存 + 融合 Triton _build_local_metadata_npu_kernel"
+    kind: "verified"
+    evidence_grade: "L1"
+    provenance: "public_verified"
+    soc: ["910C", "Atlas-A3"]
+    cann_versions: ["9.0.0+"]
+    op_class: ["dispatch", "attention", "metadata"]
+    condition: "DeepSeek-V4 DSA 上下文并行模式每步调用 8 次 build() 重复从头计算相同 query_start_loc/cumsum/mask/RoPE 切片"
+    strategy: "首组计算后缓存共享元数据供其余 7 组复用，并将多步小算子融合为 _build_local_metadata_npu_kernel"
+    evidence: "vllm-ascend#12193（DeepSeek-V4 Flash, mtp=1）实测：metadata build 阶段每步从 ~23 ms 降至 10 ms（2.30x）"
+    verified_at: "2026-12"
+    source: "https://github.com/vllm-project/vllm-ascend/pull/12193"
+
+  - id: "KS-TRAIN-001"
+    title: "8x910C 严格 BF16/FP32 训练全栈调优（NanoChat 1.384B, allow_hf32=False）"
+    kind: "verified"
+    evidence_grade: "L1"
+    provenance: "public_verified"
+    soc: ["910C", "Atlas-A3"]
+    cann_versions: ["8.2.RC1"]
+    op_class: ["training", "attention", "fusion"]
+    condition: "8x910C-64G 运行 1.384B NanoChat 严格 BF16/FP32（GBS=1,048,576 tok/step）初始仅 20.49% 严格 Matmul MFU"
+    strategy: "结合冻结裁判 parity（max_loss_abs=0.002863）全栈优化计算/通信/显存流水，在 allow_hf32=False 下推进至 306K tok/s"
+    evidence: "ResearchBoost trace 09（8x910C, CANN 8.2.RC1）：单步 7,448.18 -> 3,422.42 ms（2.1763x），306,385 tok/s，峰值 HBM 46.19 -> 38.89 GB（-7.30 GB），严格 Matmul MFU 20.49% -> 44.60%（+24.11 pp），200 步 24.84 -> 11.52 min"
+    verified_at: "2026-12"
+    source: "https://github.com/DAGroup-PKU/ResearchBoost-Agent/blob/ascend/traces/09_nanochat_60mfu_goal_trace.md"
+
+  - id: "KS-SPEC-001"
+    title: "投机采样核移除动态 batch_size 的 tl.constexpr 消除 64 次重复 JIT 编译"
+    kind: "verified"
+    evidence_grade: "L1"
+    provenance: "public_verified"
+    soc: ["Ascend-950", "Atlas-A5"]
+    cann_versions: ["9.2.0"]
+    op_class: ["specdecode", "jit", "triton"]
+    condition: "投机解码随请求结束动态收缩 active batch，将 batch_size 标为 tl.constexpr 导致每个未见过 batch 触发重新编译"
+    strategy: "将 _chain_rejection_block_sum_kernel 的 batch_size 改为运行期参数复用同一二进制"
+    evidence: "sgl-kernel-npu#1251（arch35, CANN 9.2.0, vocab=200,064, B=1..64）：编译产物 64 -> 1 个；B=2..64 首次调用累计耗时 24.247 s -> 4.99 ms（4,859x）；热调用累计 1.94 -> 1.79 ms（-7.7%）"
+    verified_at: "2026-12"
+    source: "https://github.com/sgl-project/sgl-kernel-npu/pull/1251"
+
   - id: "KS-MYTH-001"
     title: "反例证伪：“Matmul 直写 UB 省掉 GM 往返必更快”"
     kind: "anti_pattern"
@@ -266,6 +462,62 @@ items:
     evidence: "Faster-LLaVA-Ascend 实测（8x910C BF16）：4D mask 静默退化至未融合 BatchMatMulV2 + Softmax，导致注意力慢 25x，整步基线仅 8.7% MFU（18,769.6 ms），修复后达 56.52% MFU（2,906.7 ms，6.457x）"
     verified_at: "2026-12"
     source: "https://github.com/DAGroup-PKU/ResearchBoost-Agent/blob/ascend/Faster-LLaVA-Ascend/README.md"
+
+  - id: "KS-MYTH-007"
+    title: "反例警示：Triton Cube 单循环 masked 2D 间接 tl.load 击穿 BiShengIR 退化 20.3x"
+    kind: "anti_pattern"
+    evidence_grade: "L1"
+    provenance: "public_verified"
+    soc: ["Ascend-950", "Atlas-A5"]
+    cann_versions: ["9.2.0"]
+    op_class: ["attention", "cube", "triton"]
+    condition: "在 Triton-Ascend Cube 核内写单循环带掩码 2D 间接 tl.load"
+    strategy: "拆为连续全块仿射 MTE2 + 非掩码安全槽位双循环，或下沉 TileLang T.MixedKernel"
+    evidence: "sgl-kernel-npu#1134（950PR, CANN 9.2.0）：BiShengIR 生成 VSEL + GM 回写 + UB spill，使 aiv_vec=91.9% / aic_mac=1.9%，prefill512 高达 7,649.3 µs（vs Two-Loop 377 µs，慢 20.3x）"
+    verified_at: "2026-12"
+    source: "https://github.com/sgl-project/sgl-kernel-npu/pull/1134"
+
+  - id: "KS-MYTH-008"
+    title: "反例证伪：窄宽 MoE l1_norm 盲目加大 2D Tile 至 16 行导致小/中 batch 回退"
+    kind: "anti_pattern"
+    evidence_grade: "L1"
+    provenance: "public_verified"
+    soc: ["910C", "Atlas-A3"]
+    cann_versions: ["9.3.0.P253"]
+    op_class: ["norm", "moe", "tiling"]
+    condition: "在 width=2-13 的 MoE routing l1_norm 上盲目采用 16 行 2D 向量 Tile"
+    strategy: "默认使用 8 行 2D Tile（43/43 shape 全胜）；若专攻长 prefill（如 15966x8）须单独验证分桶权衡"
+    evidence: "sgl-kernel-npu#1206（A3, CANN 9.3.0.P253, 43 shape 扫参）：16 行 2D 方案在 128x4 与 257x4 较基线退化 +3.36% 与 +5.64%；15966x8 下 flat 16 行 5.600 µs vs 8 行 9.270 µs"
+    verified_at: "2026-12"
+    source: "https://github.com/sgl-project/sgl-kernel-npu/pull/1206"
+
+  - id: "KS-MYTH-009"
+    title: "反例警示：HY4 A5 仅缩小 gather tile 不跳过全负空块会退化，固定大网格拖慢 T=1"
+    kind: "anti_pattern"
+    evidence_grade: "L1"
+    provenance: "public_verified"
+    soc: ["Ascend-950", "Atlas-A5"]
+    cann_versions: ["9.3.0.P253"]
+    op_class: ["gather", "decode", "tiling"]
+    condition: "packed C8 gather 从 64 行降到 32 行但不恢复全负空块跳过；以及把 Engram 固定为 32 programs/layer 网格"
+    strategy: "缩小 tile 必须同步保留全负空块跳过逻辑；固定网格以换取单编译二进制时须实测 T=1 延迟代价"
+    evidence: "vllm-ascend#27079（8x950DT, CANN 9.3.0.P253）：64->32 行无跳过从 3,557.20 -> 3,528.27 tok/s（-0.81%），加跳过后跳升至 3,769.47 tok/s（+6.84%）；Engram 固定 32-program 网格使 T=1 从 5.553 -> 10.782 µs（+94%）"
+    verified_at: "2026-12"
+    source: "https://github.com/vllm-project/vllm-ascend/pull/27079"
+
+  - id: "KS-MYTH-010"
+    title: "反例警示：Triton-Ascend 将动态 batch_size 标为 tl.constexpr 触发编译风暴"
+    kind: "anti_pattern"
+    evidence_grade: "L1"
+    provenance: "public_verified"
+    soc: ["Ascend-950", "Atlas-A5"]
+    cann_versions: ["9.2.0"]
+    op_class: ["jit", "triton", "specdecode"]
+    condition: "投机采样或动态 serving batch 场景将运行期变化维度（如 batch_size）声明为 tl.constexpr"
+    strategy: "禁止把动态 batch 维度标为 tl.constexpr，保持运行期参数复用同一编译产物"
+    evidence: "sgl-kernel-npu#1251（arch35, CANN 9.2.0）：B=1..64 生成 64 份二进制，B=2..64 首次调用累计卡顿 24.247 s（修复后 1 份二进制、仅 4.99 ms，差 4,859x）"
+    verified_at: "2026-12"
+    source: "https://github.com/sgl-project/sgl-kernel-npu/pull/1251"
 
   - id: "KS-A5-1C1V-001"
     title: "反例证伪：Ascend 950（A5）采用 1C1V 绑定会撞上三重带宽/发射墙"

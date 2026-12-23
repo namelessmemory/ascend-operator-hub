@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-'''Zero-dependency CLI query tool for V8 publicly-verifiable pure-empirical ascend-operator-hub.'''
+'''Zero-dependency CLI query tool for V9 publicly-verifiable pure-empirical ascend-operator-hub.'''
 import argparse
 import json
 import re
@@ -14,6 +14,9 @@ DATA_DIR = ROOT / "data"
 AGENTS_PATH = ROOT / "AGENTS.md"
 
 SOC_FAMILIES = {
+    "310p": "atlas-300i-duo",
+    "310p3": "atlas-300i-duo",
+    "atlas-300i-duo": "atlas-300i-duo",
     "910b": "atlas-a2",
     "910b1": "atlas-a2",
     "910b2": "atlas-a2",
@@ -84,7 +87,6 @@ def _load_or_rules() -> list[dict]:
     if not AGENTS_PATH.is_file():
         return []
     text = AGENTS_PATH.read_text(encoding="utf-8")
-    # Stop parsing at next non-OR section heading
     parts = re.split(r"(?m)^##\s+(OR-\d+)\s+(.+)$", text)
     items = []
     for idx in range(1, len(parts), 3):
@@ -212,7 +214,7 @@ def _print_human(res: dict):
 
 
 def main() -> int:
-    p = argparse.ArgumentParser(description="Query V8 publicly-verifiable pure-empirical Ascend hub")
+    p = argparse.ArgumentParser(description="Query V9 publicly-verifiable pure-empirical Ascend hub")
     p.add_argument("--scope", choices=["all", "redlines", "skills", "traces", "limits", "hardware", "rules"], default="all")
     p.add_argument("--redlines", action="store_true")
     p.add_argument("--skills", action="store_true")
@@ -220,7 +222,7 @@ def main() -> int:
     p.add_argument("--limits", action="store_true")
     p.add_argument("--hardware", action="store_true", help="Alias for --limits")
     p.add_argument("--rules", action="store_true")
-    p.add_argument("--soc", help="Filter by SoC / series")
+    p.add_argument("--soc", help="Filter by SoC / series (e.g., 310P, 910B, 910C, Ascend-950)")
     p.add_argument("--strict-soc", action="store_true", help="Disable family expansion")
     p.add_argument("--cann", help="Filter by CANN version (exact match for version_bug redlines)")
     p.add_argument("--kind", choices=["verified", "anti_pattern"])

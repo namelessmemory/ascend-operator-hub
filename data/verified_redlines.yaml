@@ -1,5 +1,5 @@
 section: "已证实的昇腾实测红线库（Verified Empirical Redlines）"
-description: "仅收录昇腾特有、且具备公开可复核文件级溯源链接的编译器/API/精度/图编译/通信/超时红线；不含通用异构编程常识或无公开日志样例。"
+description: "仅收录昇腾特有、且具备公开可复核文件级溯源链接的编译器/API/精度/图编译/通信/超时红线；横跨 310P / 910B / 910C / Ascend 950。"
 items:
   - id: "RL-API-001"
     title: "Ascend C Matmul API 在 K > 65535 时内部 Tiling 字段截断"
@@ -120,3 +120,78 @@ items:
     repro_evidence: "12-contest-batchmatmul-maxsum-a3 实测（Atlas-A3, CANN 9.0.0）：(64,32,64,64) Scalar 分支 WA 且耗时 11,684.7 µs，切回 Cube 后通过且降至 29.6 µs（395x）"
     verified_at: "2026-12"
     source: "https://github.com/HyosungSink/CANN-AscendC-optimization-Cases/blob/main/12-contest-batchmatmul-maxsum-a3/docs/optimal_log.md"
+
+  - id: "RL-310P-001"
+    title: "310P CANN 9.1.0-beta.1 aclnnQuantMatmulWeightNz 传入 FP16 bias 报 EZ1001"
+    redline_class: "illegal_access_oom"
+    permanence: "version_bug"
+    provenance: "public_verified"
+    soc: ["310P", "310P3", "Atlas-300I-DUO"]
+    cann_affected: ["9.1.0-beta.1"]
+    symptom: "模型 warmup 失败并报 npu_quant_matmul: aclnnQuantMatmulWeightNz failed, error code 161002 / EZ1001: Bias dtype should be INT32, actual dtype is DT_FLOAT16"
+    trigger_condition: "Atlas 300I DUO (310P3) + CANN 9.1.0-beta.1 下运行 W8A8_DYNAMIC（如 Qwen3.6-27B-w8a8）且线性层 bias 为 DT_FLOAT16"
+    forbidden_action: "在 310P aclnnQuantMatmulWeightNz 路径直接传入 DT_FLOAT16 bias"
+    safe_alternative: "在调用量化矩阵乘前将 bias 转为 INT32（或避开带 FP16 bias 的 WeightNz 量化路径）"
+    repro_evidence: "vllm-ascend#14152 在 4x Atlas 300I DUO (310P3) CANN 9.1.0-beta.1 上复现 161002 / EZ1001 错误（Qwen3.6-27B-w8a8）"
+    verified_at: "2026-12"
+    source: "https://github.com/vllm-project/vllm-ascend/issues/14152"
+
+  - id: "RL-NAN-001"
+    title: "Sparse FlashDecode MLA split-merge 遇到零有效 KV 行产生 0.0/0.0 = NaN"
+    redline_class: "precision_wa"
+    permanence: "hw_isa_law"
+    provenance: "public_verified"
+    soc: ["910B", "910C", "Atlas-A2", "Atlas-A3", "Ascend-950", "Atlas-A5"]
+    cann_affected: ["9.0.0+"]
+    symptom: "当某 query 行的有效 KV 数为 0 时，整行输出变为 NaN"
+    trigger_condition: "arch22/arch35 Sparse FlashDecode MLA split-merge 核未保护 6 个分母（dSum、mergedLUb、vregLseSum/vregLseSum2），直接做 0.0/0.0 除法"
+    forbidden_action: "在未校验分母非零的情况下对 softmax 分子/分母执行直接除法"
+    safe_alternative: "将所有 6 个分母中的零值安全替换为 1.0f，使零有效 KV 行输出严格为 0 且不影响非零分母"
+    repro_evidence: "vllm-ascend#27655 在 arch22/arch35 Sparse FlashDecode MLA split-merge 核证实并修复 6 处未保护分母导致的 NaN"
+    verified_at: "2026-12"
+    source: "https://github.com/vllm-project/vllm-ascend/pull/27655"
+
+  - id: "RL-TOPK-001"
+    title: "融合稀疏 Decode TopK 在有效块 < topk 时重复填块 0 导致 Softmax 权重严重失真"
+    redline_class: "precision_wa"
+    permanence: "hw_isa_law"
+    provenance: "public_verified"
+    soc: ["910C", "Atlas-A3"]
+    cann_affected: ["9.2.0+"]
+    symptom: "两页（第一页全 1、第二页全 0）topk=16 时输出 0.9375（正确应为 0.5）；MiniMax M3.1 GSM8K 准确率暴跌"
+    trigger_condition: "融合 decode TopK merge 在全部候选分数变为 -inf 后仍持续选中候选 0，而下游稀疏 GQA 会对重复有效块 ID 分别计权"
+    forbidden_action: "在融合稀疏 Decode TopK merge 中将耗尽槽位默认回填为有效块索引 0"
+    safe_alternative: "在融合 merge 内将耗尽候选显式标记为 -1（无额外 kernel launch，下游稀疏 GQA 自动掩码 -1）"
+    repro_evidence: "sgl-kernel-npu#1209（A3, CANN 9.2.0）：两页探针 0.9375 -> 0.5；MiniMax M3.1 Flash GSM8K 1,319 题从 89.31% -> 95.75%（含 #### 后缀 86.05% -> 95.22%）"
+    verified_at: "2026-12"
+    source: "https://github.com/sgl-project/sgl-kernel-npu/pull/1209"
+
+  - id: "RL-A5-HIXL-001"
+    title: "CANN 9.3.0 单机 Ascend 950 HIXL 默认 PEER2NET 导致跨卡建链超时 (103901)"
+    redline_class: "hang_sync"
+    permanence: "version_bug"
+    provenance: "public_verified"
+    soc: ["Ascend-950", "Atlas-A5"]
+    cann_affected: ["9.3.0"]
+    symptom: "单机 Ascend 950 上所有跨卡 ub_ctp 连接卡在 CONNECTING 并报错误码 103901 超时，同卡 HCCS 正常"
+    trigger_condition: "CANN 9.3.0 将 HIXL 默认 D2D 偏好改为 PEER2NET（CLOS 经交换平面），在未配置交换平面的单机 950 上生成不可达 CLOS 边"
+    forbidden_action: "在 CANN 9.3.0 单机 Ascend 950 上不覆写 link_priority 直接以默认 PEER2NET 初始化 HIXL EPLB"
+    safe_alternative: "初始化 HIXL 时传入 GlobalResourceConfig {\"comm_resource_config.link_priority\": \"PEER2PEER\"} 优先直连 fullmesh（多机无直连边时自动回退 CLOS）"
+    repro_evidence: "vllm-ascend#27618（上游 #26209 在 8x Ascend 950DT CANN 9.3.0 实测确认并修复 103901 建链超时）"
+    verified_at: "2026-12"
+    source: "https://github.com/vllm-project/vllm-ascend/pull/27618"
+
+  - id: "RL-A5-DLPACK-001"
+    title: "CANN 9.3.0 OpsTransformer SparseFlashMLA DLPack 校验拒收 torch.nn.Parameter sinks"
+    redline_class: "illegal_access_oom"
+    permanence: "version_bug"
+    provenance: "public_verified"
+    soc: ["Ascend-950", "Atlas-A5"]
+    cann_affected: ["9.3.0"]
+    symptom: "DeepSeek-V4-Flash 8 卡 warmup 全部失败：TypeError: sinks_gm changed DLPack provider type: expected torch.Tensor, got torch.nn.parameter.Parameter"
+    trigger_condition: "CANN 9.3.0（2026-12-14 构建）OpsTransformer 将稀疏注意力分发至 CANNBot DSL 核，且传入的 attention sinks 为 nn.Parameter 子类"
+    forbidden_action: "在 CANN 9.3.0 A5 SparseFlashMLA 调用前将 torch.nn.Parameter 直接作为 sinks 传入 DSL 路径"
+    safe_alternative: "调用算子前对 Parameter sinks 执行 .detach() 转为共享存储的纯 torch.Tensor（图回放地址保持稳定）"
+    repro_evidence: "vllm-ascend#27620 在 Ascend 950 CANN 9.3.0 OpsTransformer 上复现并修复 DLPack provider type TypeError"
+    verified_at: "2026-12"
+    source: "https://github.com/vllm-project/vllm-ascend/pull/27620"

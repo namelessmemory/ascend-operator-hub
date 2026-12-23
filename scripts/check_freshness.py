@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-'''Validate V8 pure-empirical schemas, staleness, provenance breakdown, and provenance URL reachability.'''
+'''Validate V9 pure-empirical schemas, staleness, source diversity, and provenance URL reachability.'''
 import argparse
 import datetime
 import json
@@ -8,6 +8,7 @@ import sys
 import urllib.error
 import urllib.request
 from pathlib import Path
+from urllib.parse import urlparse
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from build_readme import ROOT, validate_all
@@ -18,8 +19,8 @@ def _months_old(ym: str, now: datetime.date) -> int:
     return (now.year - year) * 12 + (now.month - month)
 
 
-def _check_url(url: str, timeout: int = 10) -> tuple[bool, str]:
-    headers = {"User-Agent": "ascend-operator-hub-freshness/8.0"}
+def _check_url(url: str, timeout: int = 12) -> tuple[bool, str]:
+    headers = {"User-Agent": "ascend-operator-hub-freshness/9.0"}
     for method in ("HEAD", "GET"):
         req = urllib.request.Request(url, headers=headers, method=method)
         try:
@@ -38,7 +39,7 @@ def _check_url(url: str, timeout: int = 10) -> tuple[bool, str]:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Check V8 pure-empirical hub freshness and provenance links")
+    parser = argparse.ArgumentParser(description="Check V9 pure-empirical hub freshness and provenance links")
     parser.add_argument("--offline", action="store_true", help="Skip HTTP provenance URL checks")
     parser.add_argument("--max-age-months", type=int, default=12, help="Staleness warning threshold in months")
     parser.add_argument("--json", action="store_true", help="Emit JSON report")
@@ -50,6 +51,7 @@ def main() -> int:
 
     stats = {}
     urls_to_check: set[str] = set()
+    source_repos: set[str] = set()
 
     if not errors:
         rl = datasets["verified_redlines.yaml"]["items"]
@@ -57,6 +59,15 @@ def main() -> int:
         tt = datasets["tuning_traces.yaml"]["items"]
         hl = datasets["measured_hw_limits.yaml"]["items"]
         all_items = rl + es + tt + hl
+
+        for x in all_items:
+            src = str(x["source"])
+            if src.startswith("http"):
+                urls_to_check.add(src)
+                if src.startswith("https://github.com/"):
+                    segs = [s for s in urlparse(src).path.split("/") if s]
+                    if len(segs) >= 2:
+                        source_repos.add(f"{segs[0]}/{segs[1]}")
 
         stats = {
             "redlines": len(rl),
@@ -69,11 +80,9 @@ def main() -> int:
             "operational_rules": datasets.get("_or_count", 0),
             "provenance_public_verified": sum(1 for x in all_items if x["provenance"] == "public_verified"),
             "provenance_first_party": sum(1 for x in all_items if x["provenance"] == "first_party"),
+            "unique_source_repos": len(source_repos),
+            "source_repos": sorted(source_repos),
         }
-
-        for x in all_items:
-            if x["source"].startswith("http"):
-                urls_to_check.add(x["source"])
 
         for x in rl:
             if x["permanence"] == "version_bug":
@@ -104,7 +113,7 @@ def main() -> int:
         for e in errors:
             print(f"[ERROR] {e}", file=sys.stderr)
         if not errors:
-            print("[OK] V8 freshness check passed.")
+            print("[OK] V9 freshness check passed.")
     return 1 if errors else 0
 
 

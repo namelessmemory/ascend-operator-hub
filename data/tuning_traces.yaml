@@ -1,6 +1,37 @@
 section: "公开真机多步消融轨迹库（Empirical Tuning Traces）"
-description: "记录真实开源调优从基线到最终版本的逐步变更、保留收益与回滚失败项，每条均为 public_verified 且含文件级溯源链接。"
+description: "7 条跨 910B3 / 910C / Ascend 950 的真实多步调优轨迹，含保留收益、证伪项与回滚路径。"
 items:
+  - id: "TRACE-A5-SGL-TILELANG-001"
+    title: "sgl-kernel-npu#1134（Ascend 950PR）：Triton Masked -> Two-Loop -> TileLang 端到端 4.50x"
+    provenance: "public_verified"
+    soc: ["Ascend-950", "Atlas-A5"]
+    cann_versions: ["9.2.0"]
+    op_class: ["attention", "rmsnorm", "triton", "tilelang"]
+    baseline: "v3 Masked Triton qsa prefill512 高达 7,649.3 µs（aiv_vec 91.9%, aic_mac 1.9%）；Qwen3.8-Flash-Next TP=1 c=16 仅 105.24 tok/s"
+    final_result: "prefill512 降至 377 µs（20.3x）；MixedKernel 108.7 -> 69.4 µs；decode16 422.3 -> 232.6 µs；E2E c=16 达 473.97 tok/s（4.50x）"
+    steps:
+      - "Step 1（架构跃迁）：单循环 masked 2D 间接 load 拆为 Two-Loop 无掩码 Cube Triton，prefill512 从 7,649.3 -> 377 µs（20.3x）"
+      - "Step 2（保留）：TileLang T.MixedKernel 关闭动态 CV pipeline，aiv_mte2 从 71.7% -> 1.4%（51x，108.7 -> 69.4 µs）"
+      - "Step 3（保留）：将 1-slot 离散 gather 合并为 4-slot 2 KB burst DMA，decode16 rand4 从 422.3 -> 232.6 µs（1.82x）"
+      - "Step 4（融合）：SimdVF 单遍融合 grouped_gemma_rmsnorm（R=512: 58.8 -> 39.3 µs）与 hc_combine_and_norm（8.03 -> 4.47 µs），E2E c=16 105.24 -> 473.97 tok/s（4.50x）"
+    verified_at: "2026-12"
+    source: "https://github.com/sgl-project/sgl-kernel-npu/pull/1134"
+
+  - id: "TRACE-A3-SOFTFP8-CATLASS-001"
+    title: "sgl-kernel-npu#1137（910C）：CATLASS SoftFP8 W8A16 Matmul/GMM 2.13x-2.82x 调优轨迹"
+    provenance: "public_verified"
+    soc: ["910C", "Atlas-A3"]
+    cann_versions: ["9.2.1"]
+    op_class: ["quant", "matmul", "moe", "cube"]
+    baseline: "MM Prefill (1024,7168,7168) 为 865.3 µs（aic_mac=0.379, aiv_vec=0.921）；GMM Skewed 为 2,856.6 µs"
+    final_result: "MM Prefill 405.7 µs（2.13x, aic_mac=0.809）；prefill_m2048 290.1 TFLOPS（98.5% BF16）；GMM Skewed 2,122.6 µs（1.35x, 偏斜极端 2.82x）；Qwen2.5-7B 显存 14.24 -> 8.13 GB"
+    steps:
+      - "Step 1（保留）：AIV prologue 采用无 workspace 5 指令位运算 E4M3FN->FP16 + Level-0 NORMAL 指令消除 MOV CTRL 切换"
+      - "Step 2（保留）：L2 常驻 B-strip 复用（<=96 MB / <=79 MB），一次性 FP8 权重加载设置 CACHE_MODE_DISABLE"
+      - "Step 3（保留）：小 M Decode 走 Split-K（24 AIC + 48 AIV 协作归约），GMM 引入降序 M LPT 调度与零 token 专家跳过"
+    verified_at: "2026-12"
+    source: "https://github.com/sgl-project/sgl-kernel-npu/pull/1137"
+
   - id: "TRACE-910C-LLAVA-001"
     title: "Faster-LLaVA-Ascend（8x910C BF16）：18,769.6 ms (8.7% MFU) -> 2,906.7 ms (56.52% MFU)"
     provenance: "public_verified"

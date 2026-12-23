@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-'''Validate V8 publicly-verifiable pure-empirical datasets and generate/check README.md (zero third-party deps).'''
+'''Validate V9 publicly-verifiable pure-empirical datasets and generate/check README.md (zero third-party deps).'''
 import argparse
 import json
 import re
@@ -31,7 +31,7 @@ VERIFIED_AT_RE = re.compile(r"^\d{4}-\d{2}$")
 QUANT_UNIT_RE = re.compile(
     r"(?:\d+(?:\.\d+)?\s*(?:µs|μs|us|ms|ns|%|x\b|×|TFLOPS|GiB|GB|MB|KiB|KB|cycles?|B/cyc|TB/s|tok/s|MBU|MFU|GHz|FMA/cyc|s\b))"
     r"|(?:\b(?:NLL|PPL|KL|WA|max_abs|rel_l2)\b[^.;]{0,16}\d)"
-    r"|(?:\b(?:507014|65535|65536|65537)\b)",
+    r"|(?:\b(?:507014|65535|65536|65537|103901|161002)\b)",
     re.IGNORECASE,
 )
 L1_DELTA_RE = re.compile(
@@ -192,7 +192,7 @@ def validate_all(root: Path = ROOT) -> tuple[dict, list[str]]:
     if not data_dir.is_dir():
         return {}, [f"Missing directory: {data_dir}"]
     if knowledge_dir.exists():
-        errors.append("Forbidden directory knowledge/ exists (standalone methodology docs banned in V8)")
+        errors.append("Forbidden directory knowledge/ exists (standalone methodology docs banned in V9)")
 
     actual_data = {p.name for p in data_dir.iterdir() if p.is_file()}
     extra_data = sorted(actual_data - ALLOWED_DATA_FILES)
@@ -333,6 +333,17 @@ def _prov_counts(items: list[dict]) -> tuple[int, int]:
     return fp, pv
 
 
+def _unique_repos(items: list[dict]) -> list[str]:
+    repos = set()
+    for x in items:
+        src = str(x.get("source", ""))
+        if src.startswith("https://github.com/"):
+            segs = [s for s in urlparse(src).path.split("/") if s]
+            if len(segs) >= 2:
+                repos.add(f"{segs[0]}/{segs[1]}")
+    return sorted(repos)
+
+
 def render_readme(datasets: dict) -> str:
     redlines = datasets["verified_redlines.yaml"]["items"]
     skills = datasets["empirical_skills.yaml"]["items"]
@@ -344,13 +355,14 @@ def render_readme(datasets: dict) -> str:
 
     all_items = redlines + skills + traces + limits
     fp_total, pv_total = _prov_counts(all_items)
+    repos = _unique_repos(all_items)
 
     lines = [
-        "# Ascend Operator Empirical Hub（V8 公开可复核纯实测版）",
+        "# Ascend Operator Empirical Hub（V9 公开可复核纯实测版）",
         "",
-        "[![Validate V8 Pure-Empirical Data & README Sync](https://github.com/namelessmemory/ascend-operator-hub/actions/workflows/build-docs.yml/badge.svg)](https://github.com/namelessmemory/ascend-operator-hub/actions/workflows/build-docs.yml)",
+        "[![Validate V9 Pure-Empirical Data & README Sync](https://github.com/namelessmemory/ascend-operator-hub/actions/workflows/build-docs.yml/badge.svg)](https://github.com/namelessmemory/ascend-operator-hub/actions/workflows/build-docs.yml)",
         "",
-        f"> **诚实口径声明**：当前共 **{len(all_items)}** 条实测记录，其中 `public_verified`（公开可复核文件级链接）= **{pv_total}** 条，`first_party`（团队自有上机日志）= **{fp_total}** 条。已清退全部无公开日志样例、通用常识、裸仓库根摘要、含 `TBD` 的规格表与独立 `knowledge/` 手册。所有门禁均由真实 GitHub Actions 与 `scripts/build_readme.py --check --self-test` 强制执行。",
+        f"> **诚实口径声明**：当前共 **{len(all_items)}** 条实测记录，覆盖 **{len(repos)}** 个独立公开真机仓库（{', '.join(f'`{r}`' for r in repos)}）。其中 `public_verified` = **{pv_total}** 条，`first_party` = **{fp_total}** 条。全部记录经真实 GitHub Actions 与 `scripts/build_readme.py --check --self-test` 量化正则与文件级链接强校验。",
         "",
         "## 目录",
         "- [数据总览](#数据总览)",
@@ -385,9 +397,11 @@ def render_readme(datasets: dict) -> str:
         "详见 [AGENTS.md](AGENTS.md) 与 [CONTRIBUTING.md](CONTRIBUTING.md)。零依赖 CLI：",
         "",
         "```bash",
-        "python scripts/query_hub.py --redlines --soc 910C --cann 8.2.RC1 --json",
+        "python scripts/query_hub.py --redlines --soc 310P --cann 9.1.0-beta.1 --json",
+        "python scripts/query_hub.py --redlines --soc Ascend-950 --cann 9.3.0 --json",
         "python scripts/query_hub.py --limits --soc Ascend-950 --json",
-        "python scripts/query_hub.py --skills --soc 910C --op-class attention --json",
+        "python scripts/query_hub.py --skills --op-class rmsnorm --json",
+        "python scripts/query_hub.py --skills --op-class quant --json",
         "python scripts/query_hub.py --skills --kind anti_pattern --json",
         "python scripts/query_hub.py --traces --soc 910C --json",
         "python scripts/query_hub.py --rules --json",
@@ -472,9 +486,9 @@ def render_readme(datasets: dict) -> str:
 
 
 def run_self_test() -> int:
-    '''Negative unit tests verifying that V8 gates genuinely reject invalid entries.'''
+    '''Negative unit tests verifying that V9 gates genuinely reject invalid entries.'''
     cases = []
-    with tempfile.TemporaryDirectory(prefix="hub_v8_selftest_") as tmp:
+    with tempfile.TemporaryDirectory(prefix="hub_v9_selftest_") as tmp:
         root = Path(tmp)
         (root / "data").mkdir()
         (root / "AGENTS.md").write_text("# test\n\n## OR-01 Test rule\nBody\n", encoding="utf-8")
@@ -513,42 +527,37 @@ def run_self_test() -> int:
                 encoding="utf-8",
             )
 
-        # Positive sanity check
         write_base()
         _, errs = validate_all(root)
         assert not errs, f"Baseline self-test unexpectedly failed: {errs}"
 
-        # Case 1: qualitative-only evidence must fail
         write_base()
         p = root / "data" / "empirical_skills.yaml"
         p.write_text(p.read_text(encoding="utf-8").replace("100 -> 50 µs (2.0x)", "显著提速效果立竿见影"), encoding="utf-8")
         _, errs = validate_all(root)
-        assert any("qualitative-only rejected" in e for e in errs), f"Missed qualitative gate: {errs}"
+        assert any("qualitative-only rejected" in e for e in errs), errs
         cases.append("qualitative-only rejected")
 
-        # Case 2: bare GitHub repo root URL must fail for public_verified
         write_base()
         p = root / "data" / "empirical_skills.yaml"
         p.write_text(p.read_text(encoding="utf-8").replace("https://github.com/org/repo/blob/main/a.md", "https://github.com/Ascend/agent-skills"), encoding="utf-8")
         _, errs = validate_all(root)
-        assert any("bare GitHub repo root URL forbidden" in e for e in errs), f"Missed bare URL gate: {errs}"
+        assert any("bare GitHub repo root URL forbidden" in e for e in errs), errs
         cases.append("bare GitHub repo root URL rejected")
 
-        # Case 3: TBD in measured_hw_limits.yaml must fail
         write_base()
         p = root / "data" / "measured_hw_limits.yaml"
-        p.write_text(p.read_text(encoding="utf-8").replace("measurement_context: \"test\"", "measurement_context: \"TBD\""), encoding="utf-8")
+        p.write_text(p.read_text(encoding="utf-8").replace('measurement_context: "test"', 'measurement_context: "TBD"'), encoding="utf-8")
         _, errs = validate_all(root)
-        assert any("TBD/TODO placeholder forbidden" in e for e in errs), f"Missed TBD gate: {errs}"
+        assert any("TBD/TODO placeholder forbidden" in e for e in errs), errs
         cases.append("TBD placeholder rejected")
 
-        # Case 4: wildcard version_bug must fail
         write_base()
         p = root / "data" / "verified_redlines.yaml"
         txt = p.read_text(encoding="utf-8").replace('permanence: "hw_isa_law"', 'permanence: "version_bug"').replace('cann_affected: ["9.0.0+"]', 'cann_affected: ["all"]')
         p.write_text(txt, encoding="utf-8")
         _, errs = validate_all(root)
-        assert any("MUST pin exact CANN version" in e for e in errs), f"Missed version_bug pin gate: {errs}"
+        assert any("MUST pin exact CANN version" in e for e in errs), errs
         cases.append("wildcard version_bug rejected")
 
     print(f"[OK] Gate self-tests passed ({len(cases)}/4): {', '.join(cases)}")
@@ -556,7 +565,7 @@ def run_self_test() -> int:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Validate V8 pure-empirical datasets and build README.md")
+    parser = argparse.ArgumentParser(description="Validate V9 pure-empirical datasets and build README.md")
     parser.add_argument("--check", action="store_true", help="Verify README.md is up to date without overwriting")
     parser.add_argument("--self-test", action="store_true", help="Run negative unit tests against validation gates")
     args = parser.parse_args()
@@ -579,7 +588,7 @@ def main() -> int:
         if current != rendered:
             print("[ERROR] README.md is out of sync with data/. Run: python scripts/build_readme.py", file=sys.stderr)
             return 1
-        print("[OK] V8 pure-empirical schemas, provenance, quantitative regex & README.md sync verified.")
+        print("[OK] V9 pure-empirical schemas, provenance, quantitative regex & README.md sync verified.")
         return 0
 
     README_PATH.write_text(rendered, encoding="utf-8", newline="\n")

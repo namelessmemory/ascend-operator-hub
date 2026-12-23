@@ -1,4 +1,4 @@
-name: Validate V8 Pure-Empirical Data & README Sync
+name: Validate V9 Pure-Empirical Data & README Sync
 
 on:
   push:
@@ -33,11 +33,16 @@ jobs:
         run: python scripts/build_readme.py --self-test
       - name: Validate empirical freshness and limits (offline)
         run: python scripts/check_freshness.py --offline --json
-      - name: Smoke test V8 query CLI
+      - name: Smoke test V9 query CLI
         run: |
           python scripts/query_hub.py --redlines --soc 910C --cann 8.2.RC1 --json > /dev/null
+          python scripts/query_hub.py --redlines --soc 310P --cann 9.1.0-beta.1 --json > /dev/null
+          python scripts/query_hub.py --redlines --soc Ascend-950 --cann 9.3.0 --json > /dev/null
           python scripts/query_hub.py --redlines --soc 910B --cann 9.2.1 --json > /dev/null
           python scripts/query_hub.py --skills --kind anti_pattern --json > /dev/null
+          python scripts/query_hub.py --skills --op-class rmsnorm --json > /dev/null
+          python scripts/query_hub.py --skills --op-class quant --json > /dev/null
+          python scripts/query_hub.py --skills --op-class topk --json > /dev/null
           python scripts/query_hub.py --traces --soc 910C --json > /dev/null
           python scripts/query_hub.py --limits --soc Ascend-950 --json > /dev/null
           python scripts/query_hub.py --rules --json > /dev/null
