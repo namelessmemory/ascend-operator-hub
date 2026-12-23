@@ -1,95 +1,20 @@
-section: "已证实的昇腾实测红线库（Verified Empirical Redlines）"
-description: "仅收录昇腾特有、且具备公开可复核文件级溯源链接的编译器/API/精度/图编译/通信/超时红线；横跨 310P / 910B / 910C / Ascend 950。"
+section: "910B 系列（Atlas A2）已证实 Ascend C++ 红线库（Verified Empirical Redlines）"
+description: "严格限定 910B / Atlas-A2（DAV_2201）Ascend C++ 底层实测红线；含 3 条公开可复核记录与 3 条本机云端 910B4（CANN 9.2.1）一手实测红线。"
 items:
-  - id: "RL-API-001"
-    title: "Ascend C Matmul API 在 K > 65535 时内部 Tiling 字段截断"
-    redline_class: "illegal_access_oom"
-    permanence: "hw_isa_law"
-    provenance: "public_verified"
-    soc: ["910C", "Atlas-A3"]
-    cann_affected: ["9.0.0+"]
-    symptom: "当 K >= 65536（如 65536、65537）时直接走 Matmul API 触发内部 Tiling 参数截断，产生错误结果或运行异常"
-    trigger_condition: "QuantMatmul / Matmul 调用路径输入归约维 K > 65535"
-    forbidden_action: "将 K > 65535 的 shape 直接送入标准 Ascend C Matmul API"
-    safe_alternative: "Host 侧分流：K > 65535 路由至专用 AIV 兜底核（HugeKKernel），避免截断"
-    repro_evidence: "Atlas-A3 CANN 9.0.0 赛题实测 K=65536 / 65537 截断，增加 HugeKKernel 分支后全用例通过"
-    verified_at: "2026-12"
-    source: "https://github.com/HyosungSink/CANN-AscendC-optimization-Cases/blob/main/15-contest-quantmatmul-relu-quant-a3/docs/KERNEL_OPTIMIZATION_IF_ELSE.md"
-
-  - id: "RL-PREC-001"
-    title: "向量硬件 FP32 除法 + CAST_RINT 在半整数 (.5) 边界与精确 round-to-even 不一致"
-    redline_class: "precision_wa"
-    permanence: "hw_isa_law"
-    provenance: "public_verified"
-    soc: ["910C", "Atlas-A3"]
-    cann_affected: ["9.0.0+"]
-    symptom: "量化输出在接近半整数（.5）的边界点出现 1-ULP / bit 级不匹配，导致严格比对 WA"
-    trigger_condition: "QuantMatmul+ReLU+Quant 尾部量化使用硬件向量 FP32 除法配合 CAST_RINT 做舍入"
-    forbidden_action: "在要求 bit 级 round-to-even 一致性的量化路径直接信任硬件向量除法 + CAST_RINT 结果"
-    safe_alternative: "增加 bit 级近半整数（near-half）候选检测，仅对命中边界的元素执行 RoundedNearHalfBits 精确重算"
-    repro_evidence: "Atlas-A3 CANN 9.0.0 实测向量除法 + CAST_RINT 在 .5 边界与精确 round-to-even 失配，引入 RoundedNearHalfBits 修正后 bit-exact 通过"
-    verified_at: "2026-12"
-    source: "https://github.com/HyosungSink/CANN-AscendC-optimization-Cases/blob/main/15-contest-quantmatmul-relu-quant-a3/docs/KERNEL_OPTIMIZATION_IF_ELSE.md"
-
-  - id: "RL-GRAPH-001"
-    title: "CANN 8.2.RC1 下 torchair 前反向联合构图会损坏 Rotary 梯度"
-    redline_class: "precision_wa"
-    permanence: "version_bug"
-    provenance: "public_verified"
-    soc: ["910C", "Atlas-A3"]
-    cann_affected: ["8.2.RC1"]
-    symptom: "训练阶段前向可能正常，但启用 torchair fwd+bwd 构图后 rotary 反向梯度出现数值损坏"
-    trigger_condition: "910C / Atlas-A3、CANN 8.2.RC1 环境下对含 rotary embedding 的训练步骤启用 torchair fwd+bwd 图编译"
-    forbidden_action: "在 CANN 8.2.RC1 下对 rotary 训练前反向同时启用 torchair 图编译"
-    safe_alternative: "仅对已验证 bit-exact 的前向算子（如原地 AdamW step）启用 torchair 编译，rotary 反向保持 Eager 或自定义核"
-    repro_evidence: "Faster-NanoChat-Ascend 实测（910C, CANN 8.2.RC1）：torchair fwd+bwd 损坏 rotary 梯度；仅 forward 编译的 in-place AdamW 保持逐比特一致"
-    verified_at: "2026-12"
-    source: "https://github.com/DAGroup-PKU/ResearchBoost-Agent/blob/ascend/Faster-NanoChat-Ascend/README.md"
-
-  - id: "RL-GRAPH-002"
-    title: "CANN 8.2.RC1 下 torch_npu 的 torch._foreach_copy_ 不递增 Tensor._version"
-    redline_class: "precision_wa"
-    permanence: "version_bug"
-    provenance: "public_verified"
-    soc: ["910C", "Atlas-A3"]
-    cann_affected: ["8.2.RC1"]
-    symptom: "参数原地更新后 Tensor._version 未变，触发陈旧 autograd 或图缓存脏读导致静默精度错误"
-    trigger_condition: "910C / Atlas-A3、CANN 8.2.RC1 下 torch_npu 优化器路径调用 torch._foreach_copy_ 原地回写参数且依赖 _version 做缓存失效"
-    forbidden_action: "在 torch_npu 上依赖 torch._foreach_copy_ 自动递增 Tensor._version 作为版本守卫"
-    safe_alternative: "维护显式 optimizer-step epoch 计数器触发缓存失效，或显式刷新受影响引用"
-    repro_evidence: "Faster-NanoChat-Ascend 实测（910C, CANN 8.2.RC1）：torch._foreach_copy_ 在 torch_npu 上不更新 Tensor._version，改用显式 epoch 计数消除陈旧缓存"
-    verified_at: "2026-12"
-    source: "https://github.com/DAGroup-PKU/ResearchBoost-Agent/blob/ascend/Faster-NanoChat-Ascend/README.md"
-
   - id: "RL-COMM-001"
-    title: "A2 上 dispatch_ffn_combine MC2 复用 A3 私有窗口布局或 CPU 占位 bias 会崩溃或读陈旧计数"
+    title: "A2 上 dispatch_ffn_combine MC2 复用私有窗口假设或 CPU 占位 bias 会崩溃或读陈旧计数"
     redline_class: "illegal_access_oom"
     permanence: "hw_isa_law"
     provenance: "public_verified"
     soc: ["910B", "910B2", "Atlas-A2"]
     cann_affected: ["9.0.0+"]
     symptom: "A2 运行期复用通信窗口读到陈旧计数（错误结果/越界），或 FakeTensor/FULL decode 图捕获在混合 NPU/CPU 节点处失败"
-    trigger_condition: "在 Atlas-A2（910B/910B2）上直接沿用 A3 的私有 HCCL 窗口假设运行 dispatch_ffn_combine MC2，或将可选 bias 占位 tensor 放在 CPU"
-    forbidden_action: "在 A2 上假设存在 A3 私有 HCCL 窗口布局；或在图捕获路径传入 CPU 上的可选 bias 占位 tensor"
+    trigger_condition: "在 Atlas-A2（910B/910B2）上直接沿用其他代际的私有 HCCL 窗口假设运行 dispatch_ffn_combine MC2，或将可选 bias 占位 tensor 放在 CPU"
+    forbidden_action: "在 A2 上假设存在非公开私有 HCCL 窗口布局；或在图捕获路径传入 CPU 上的可选 bias 占位 tensor"
     safe_alternative: "通过 Mc2InitTiling 初始化公共 AscendC::Hccl 并调用 GetWindowsInAddr()，采用生产者持有的带 tag 计数发布避免陈旧值；所有可选 bias 占位 tensor 必须位于 NPU 设备上"
     repro_evidence: "PR-13426 在 910B/910B2 A2 实测修复：切换公共 HCCL 初始化 + producer-owned tagged count + NPU 端占位 bias 后通过 Eager 与图捕获验证"
     verified_at: "2026-12"
     source: "https://github.com/HyosungSink/CANN-AscendC-optimization-Cases/blob/main/11-community-w8a8-fused-moe-a2-pr-13426/docs/PR-13426.md"
-
-  - id: "RL-MEM-002"
-    title: "64K Prefill 显式物化稠密布尔 Mask 占用 >40 GiB 并触发 AICORE_TIMEOUT (507014)"
-    redline_class: "illegal_access_oom"
-    permanence: "hw_isa_law"
-    provenance: "public_verified"
-    soc: ["910C", "Atlas-A3"]
-    cann_affected: ["8.2.RC1+"]
-    symptom: "显存飙升 >40 GiB，随后核函数触发 AICORE_TIMEOUT (错误码 507014) 超时崩溃"
-    trigger_condition: "在 64K 序列长度 Prefill 阶段直接物化 [B, 1, 64K, 64K] 稠密布尔 attention mask"
-    forbidden_action: "在 HBM 上分配并物化完整 [B, 1, 64K, 64K] 稠密布尔掩码"
-    safe_alternative: "按 S_sub=1024 分块流式计算，在 UB 内用 expand_bool_mask 按块展开，将掩码内存硬性控制在 <= 64 MB"
-    repro_evidence: "Flash-QSA-Ascend 实测（910C, CANN 8.2.RC1）：稠密 mask 占 >40 GiB 触发 AICORE_TIMEOUT (507014)；改用 S_sub=1024 UB expand_bool_mask 后 <= 64 MB 稳定运行"
-    verified_at: "2026-12"
-    source: "https://github.com/DAGroup-PKU/ResearchBoost-Agent/blob/ascend/Flash-QSA-Ascend/README.md"
 
   - id: "RL-TILING-001"
     title: "CANN 9.2.0.B020 Matmul Tiling 比较中 head - tail 无符号整数下溢"
@@ -106,92 +31,62 @@ items:
     verified_at: "2026-12"
     source: "https://github.com/HyosungSink/CANN-AscendC-optimization-Cases/blob/main/34-matmul/docs/MR-10720.md"
 
-  - id: "RL-SCALAR-001"
-    title: "BatchMatmul 大 Shape 误入 Scalar 兜底分支静默丢 batch (WA) 且慢 395x"
-    redline_class: "precision_wa"
-    permanence: "hw_isa_law"
-    provenance: "public_verified"
-    soc: ["910C", "Atlas-A3"]
-    cann_affected: ["9.0.0+"]
-    symptom: "B=64, M=32, N=64, K=64 误入 Scalar 分支后静默丢弃 batch 导致 WA，同时单次耗时高达 11,684.7 µs"
-    trigger_condition: "BatchMatmul+MaxSum 路由条件未严格限制总计算量，使中等 batch shape 掉入标量兜底实现"
-    forbidden_action: "允许 B*M*N*K > 8192 的 BatchMatmul shape 进入 Scalar 兜底路径"
-    safe_alternative: "将 Scalar 分支硬性限制在 B*M*N*K <= 8192，其余全部走 Cube 路径（实测同 shape 从 11,684.7 µs 降至 29.6 µs，395x）"
-    repro_evidence: "12-contest-batchmatmul-maxsum-a3 实测（Atlas-A3, CANN 9.0.0）：(64,32,64,64) Scalar 分支 WA 且耗时 11,684.7 µs，切回 Cube 后通过且降至 29.6 µs（395x）"
-    verified_at: "2026-12"
-    source: "https://github.com/HyosungSink/CANN-AscendC-optimization-Cases/blob/main/12-contest-batchmatmul-maxsum-a3/docs/optimal_log.md"
-
-  - id: "RL-310P-001"
-    title: "310P CANN 9.1.0-beta.1 aclnnQuantMatmulWeightNz 传入 FP16 bias 报 EZ1001"
-    redline_class: "illegal_access_oom"
-    permanence: "version_bug"
-    provenance: "public_verified"
-    soc: ["310P", "310P3", "Atlas-300I-DUO"]
-    cann_affected: ["9.1.0-beta.1"]
-    symptom: "模型 warmup 失败并报 npu_quant_matmul: aclnnQuantMatmulWeightNz failed, error code 161002 / EZ1001: Bias dtype should be INT32, actual dtype is DT_FLOAT16"
-    trigger_condition: "Atlas 300I DUO (310P3) + CANN 9.1.0-beta.1 下运行 W8A8_DYNAMIC（如 Qwen3.6-27B-w8a8）且线性层 bias 为 DT_FLOAT16"
-    forbidden_action: "在 310P aclnnQuantMatmulWeightNz 路径直接传入 DT_FLOAT16 bias"
-    safe_alternative: "在调用量化矩阵乘前将 bias 转为 INT32（或避开带 FP16 bias 的 WeightNz 量化路径）"
-    repro_evidence: "vllm-ascend#14152 在 4x Atlas 300I DUO (310P3) CANN 9.1.0-beta.1 上复现 161002 / EZ1001 错误（Qwen3.6-27B-w8a8）"
-    verified_at: "2026-12"
-    source: "https://github.com/vllm-project/vllm-ascend/issues/14152"
-
   - id: "RL-NAN-001"
     title: "Sparse FlashDecode MLA split-merge 遇到零有效 KV 行产生 0.0/0.0 = NaN"
     redline_class: "precision_wa"
     permanence: "hw_isa_law"
     provenance: "public_verified"
-    soc: ["910B", "910C", "Atlas-A2", "Atlas-A3", "Ascend-950", "Atlas-A5"]
+    soc: ["910B", "Atlas-A2"]
     cann_affected: ["9.0.0+"]
     symptom: "当某 query 行的有效 KV 数为 0 时，整行输出变为 NaN"
-    trigger_condition: "arch22/arch35 Sparse FlashDecode MLA split-merge 核未保护 6 个分母（dSum、mergedLUb、vregLseSum/vregLseSum2），直接做 0.0/0.0 除法"
+    trigger_condition: "arch22（910B）Sparse FlashDecode MLA split-merge 核未保护 6 个分母（dSum、mergedLUb、vregLseSum/vregLseSum2），直接做 0.0/0.0 除法"
     forbidden_action: "在未校验分母非零的情况下对 softmax 分子/分母执行直接除法"
     safe_alternative: "将所有 6 个分母中的零值安全替换为 1.0f，使零有效 KV 行输出严格为 0 且不影响非零分母"
-    repro_evidence: "vllm-ascend#27655 在 arch22/arch35 Sparse FlashDecode MLA split-merge 核证实并修复 6 处未保护分母导致的 NaN"
+    repro_evidence: "vllm-ascend#27655 在 arch22 Sparse FlashDecode MLA split-merge 核证实并修复 6 处未保护分母导致的 NaN"
     verified_at: "2026-12"
     source: "https://github.com/vllm-project/vllm-ascend/pull/27655"
 
-  - id: "RL-TOPK-001"
-    title: "融合稀疏 Decode TopK 在有效块 < topk 时重复填块 0 导致 Softmax 权重严重失真"
+  - id: "RL-B4-REDUCE-001"
+    title: "Ascend C++ WholeReduceSum<float> 在 repeatTimes=256 时发生 uint8_t 回绕静默返回 4x 错误结果"
     redline_class: "precision_wa"
     permanence: "hw_isa_law"
-    provenance: "public_verified"
-    soc: ["910C", "Atlas-A3"]
-    cann_affected: ["9.2.0+"]
-    symptom: "两页（第一页全 1、第二页全 0）topk=16 时输出 0.9375（正确应为 0.5）；MiniMax M3.1 GSM8K 准确率暴跌"
-    trigger_condition: "融合 decode TopK merge 在全部候选分数变为 -inf 后仍持续选中候选 0，而下游稀疏 GQA 会对重复有效块 ID 分别计权"
-    forbidden_action: "在融合稀疏 Decode TopK merge 中将耗尽槽位默认回填为有效块索引 0"
-    safe_alternative: "在融合 merge 内将耗尽候选显式标记为 -1（无额外 kernel launch，下游稀疏 GQA 自动掩码 -1）"
-    repro_evidence: "sgl-kernel-npu#1209（A3, CANN 9.2.0）：两页探针 0.9375 -> 0.5；MiniMax M3.1 Flash GSM8K 1,319 题从 89.31% -> 95.75%（含 #### 后缀 86.05% -> 95.22%）"
+    provenance: "first_party"
+    soc: ["Ascend910B4", "910B4", "910B", "Atlas-A2"]
+    cann_affected: ["9.2.1+"]
+    symptom: "L=16384 FP32 全 1.0 输入调用 WholeReduceSum(uP, uS, 64, 256, 1, 1, 8) 时不报错、不崩溃，静默输出 4096.00（期望 16384.00，4x 误差）且 vec 耗时异常跌至 0.096 µs"
+    trigger_condition: "单次 WholeReduceSum 的 repeatTimes 超过 255（如 L=16384, mask=64 -> reps=256 触发 uint8_t 回绕/截断）"
+    forbidden_action: "对单次 WholeReduceSum 传入 repeatTimes >= 256"
+    safe_alternative: "分块循环保证每次 repeatTimes <= 255，或改用 halving_fold_fp32（L=16384 实测 2.79 µs 精确输出 16384.00）或 ReduceSum<float>（3.93 µs 精确输出 16384.00）"
+    repro_evidence: "910B4 CANN 9.2.1 MB-17 实测：L=4096 (reps=64) 输出 4096.00（vec=0.341 µs），L=16384 (reps=256) 静默返回 4096.00（vec=0.096 µs）；同输入 halving_fold_fp32 返回 16384.00"
     verified_at: "2026-12"
-    source: "https://github.com/sgl-project/sgl-kernel-npu/pull/1209"
+    source: "benchmarks/910b4_microbench/MB-17/results.csv"
 
-  - id: "RL-A5-HIXL-001"
-    title: "CANN 9.3.0 单机 Ascend 950 HIXL 默认 PEER2NET 导致跨卡建链超时 (103901)"
-    redline_class: "hang_sync"
-    permanence: "version_bug"
-    provenance: "public_verified"
-    soc: ["Ascend-950", "Atlas-A5"]
-    cann_affected: ["9.3.0"]
-    symptom: "单机 Ascend 950 上所有跨卡 ub_ctp 连接卡在 CONNECTING 并报错误码 103901 超时，同卡 HCCS 正常"
-    trigger_condition: "CANN 9.3.0 将 HIXL 默认 D2D 偏好改为 PEER2NET（CLOS 经交换平面），在未配置交换平面的单机 950 上生成不可达 CLOS 边"
-    forbidden_action: "在 CANN 9.3.0 单机 Ascend 950 上不覆写 link_priority 直接以默认 PEER2NET 初始化 HIXL EPLB"
-    safe_alternative: "初始化 HIXL 时传入 GlobalResourceConfig {\"comm_resource_config.link_priority\": \"PEER2PEER\"} 优先直连 fullmesh（多机无直连边时自动回退 CLOS）"
-    repro_evidence: "vllm-ascend#27618（上游 #26209 在 8x Ascend 950DT CANN 9.3.0 实测确认并修复 103901 建链超时）"
+  - id: "RL-B4-AIC-001"
+    title: "DAV_2201（910B4）不支持 AIC-only 核直接执行 L1 -> GM DataCopy 搬运"
+    redline_class: "compiler_bug_wa"
+    permanence: "hw_isa_law"
+    provenance: "first_party"
+    soc: ["Ascend910B4", "910B4", "910B", "Atlas-A2"]
+    cann_affected: ["9.2.1+"]
+    symptom: "在 Ascend 910B4（DAV_2201）纯搬运场景下无法直接通过 AIC L1 512 KiB 缓冲执行 GM -> L1 -> GM 双向 DataCopy"
+    trigger_condition: "试图在 DAV_2201 上用 AIC-only 核直接取代 AIV 完成通用读写 DMA 搬运（非矩阵乘 FixPipe 输出路径）"
+    forbidden_action: "假设 910B4 AIC 核具备直接 L1 -> GM 通用写回 DataCopy 指令"
+    safe_alternative: "通用读写搬运保留在 AIV（UB 192 KiB, 40 cores），AIC 仅用于只读 GM -> L1 或 Matmul/FixPipe 计算写回路径（MIX_AIC）"
+    repro_evidence: "910B4 CANN 9.2.1 MB-08 实测验证：AIC-only 仅支持 GM -> L1 只读（64 MB hot=19.021 µs），通用读写由 AIV 40 核（64 MB hot=145.282 µs）或 MIX 协同承担"
     verified_at: "2026-12"
-    source: "https://github.com/vllm-project/vllm-ascend/pull/27618"
+    source: "benchmarks/910b4_microbench/MB-08/results.csv"
 
-  - id: "RL-A5-DLPACK-001"
-    title: "CANN 9.3.0 OpsTransformer SparseFlashMLA DLPack 校验拒收 torch.nn.Parameter sinks"
-    redline_class: "illegal_access_oom"
+  - id: "RL-B4-MSPROF-001"
+    title: "CANN 9.2.1 msprof PipeUtilization 对 KERNEL_TYPE_MIX_AIV_1_0 不产出 op_summary CSV"
+    redline_class: "compiler_bug_wa"
     permanence: "version_bug"
-    provenance: "public_verified"
-    soc: ["Ascend-950", "Atlas-A5"]
-    cann_affected: ["9.3.0"]
-    symptom: "DeepSeek-V4-Flash 8 卡 warmup 全部失败：TypeError: sinks_gm changed DLPack provider type: expected torch.Tensor, got torch.nn.parameter.Parameter"
-    trigger_condition: "CANN 9.3.0（2026-12-14 构建）OpsTransformer 将稀疏注意力分发至 CANNBot DSL 核，且传入的 attention sinks 为 nn.Parameter 子类"
-    forbidden_action: "在 CANN 9.3.0 A5 SparseFlashMLA 调用前将 torch.nn.Parameter 直接作为 sinks 传入 DSL 路径"
-    safe_alternative: "调用算子前对 Parameter sinks 执行 .detach() 转为共享存储的纯 torch.Tensor（图回放地址保持稳定）"
-    repro_evidence: "vllm-ascend#27620 在 Ascend 950 CANN 9.3.0 OpsTransformer 上复现并修复 DLPack provider type TypeError"
+    provenance: "first_party"
+    soc: ["Ascend910B4", "910B4", "910B", "Atlas-A2"]
+    cann_affected: ["9.2.1"]
+    symptom: "KERNEL_TYPE_MIX_AIV_1_0 核函数运行正常且输出校验 PASS，但 msprof --aic-metrics=PipeUtilization 完成后 mindstudio_profiler_output/ 中缺失 op_summary_*.csv"
+    trigger_condition: "在 910B4 + CANN 9.2.1 下用 msprof --aic-metrics=PipeUtilization 采集 KERNEL_TYPE_MIX_AIV_1_0 启动延迟"
+    forbidden_action: "在自动化评测脚本中无兜底假设 MIX_AIV_1_0 必定生成 op_summary_*.csv"
+    safe_alternative: "解析脚本对 op_summary 缺失做异常捕获并结合 task_time_*.csv / 运行期计时兜底，或对比 AIV_ONLY / MIX_AIC_1_2 的完整 PMU 报表"
+    repro_evidence: "910B4 CANN 9.2.1 MB-01 实测：MIX_AIV_1_0 精度 VERIFY=PASS 但 PipeUtilization 无 op_summary_*.csv，同批次 AIV_ONLY / AIC_ONLY / MIX_AIC 均完整产出 49 行汇总"
     verified_at: "2026-12"
-    source: "https://github.com/vllm-project/vllm-ascend/pull/27620"
+    source: "benchmarks/910b4_microbench/MB-01/results.csv"

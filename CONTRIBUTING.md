@@ -1,24 +1,17 @@
-# 贡献与公开纯实测准入规范（V9）
+# 贡献与 910B Ascend C++ 纯实测准入规范（V10）
 
-本仓库由 **GitHub Actions（`.github/workflows/build-docs.yml` 与 `check-links.yml`）** 和 **本地零依赖门禁脚本 `scripts/build_readme.py`** 双重守护。任何不符合纯实测标准的提交会被直接拒绝。
+本仓库由 **GitHub Actions（`.github/workflows/build-docs.yml` 与 `check-links.yml`）** 与 **本地零依赖门禁脚本 `scripts/build_readme.py`** 双重守护。
 
-## 1. 硬门禁规则（代码级强制拦截）
+## 1. 硬门禁规则（6/6 负样本代码级强拦截）
 
-1. **目录白名单**：
-   - `data/` 仅允许：`verified_redlines.yaml`、`empirical_skills.yaml`、`tuning_traces.yaml`、`measured_hw_limits.yaml`。
-   - 严禁重建 `knowledge/` 目录或塞入纯概念 Markdown、论文网址清单、PPT 列表。
-2. **量化证据正则强校验（`build_readme.py`）**：
-   - `empirical_skills.yaml` 的 `evidence` 必须同时命中**物理/性能单位或数字指标**（`µs`/`ms`/`ns`/`s`/`%`/`x`/`TFLOPS`/`GiB`/`MB`/`KiB`/`cycles`/`B/cyc`/`TB/s`/`tok/s`/`MFU`/`MBU`/`NLL`/`PPL`/`KL`/`WA`/`507014`/`65535` 等）。
-   - `evidence_grade: "L1"` 必须额外命中**对比/变化/阈值标记**（`->` / `→` / `vs` / `+/-数字` / `倍数x` / 比较符 / 明确吞吐或周期指标）。纯定性表述会被 `--check` 直接拒绝。
-3. **来源分级与文件级 URL 强校验**：
-   - 所有 4 个 YAML 的每条记录必须标注 `provenance: "public_verified"` 或 `"first_party"`。
-   - `public_verified` 必须提供**文件级 `https://` URL**（GitHub 链接必须至少包含 3 段路径，严禁裸仓库根地址）。
-4. **硬件边界零 `TBD` 门禁**：
-   - `data/measured_hw_limits.yaml` 任意字段严禁出现 `TBD` 或 `TODO`，`measured_value` 必须含真实量化数字与单位。
-5. **红线版本精确锁定**：
-   - `permanence: "version_bug"` 的红线严禁将 `cann_affected` 设为 `"all"` / `"*"` / `"any"`，防止跨版本误报。
-6. **负样本自测**：
-   - `python scripts/build_readme.py --self-test` 自动验证 4 类非法样本全部拦截报错。
+1. **910B / Atlas-A2 Ascend C++ 纯净度门禁**：`data/*.yaml` 严禁出现非 910B 代际或 Python DSL 关键字（`910C` / `Atlas-A3` / `Ascend-950` / `Atlas-A5` / `310P` / `Triton` / `TileLang`）。
+2. **目录白名单**：`data/` 仅允许 `verified_redlines.yaml`、`empirical_skills.yaml`、`tuning_traces.yaml`、`measured_hw_limits.yaml`；禁止重建 `knowledge/`。
+3. **量化证据正则强校验**：`empirical_skills.yaml` 全量 `L1`，`evidence` 必须同时命中物理/性能单位与对比/变化标记。
+4. **来源分级与文件存在强校验**：
+   - `public_verified` 必须提供文件级 `https://` URL（禁止裸 GitHub 仓库根地址）。
+   - `first_party` 必须指向仓库内真实存在且非空的 `benchmarks/**` 原始 CSV/探针文件，并诚实标注实测 `soc` 与 `cann_versions`（如 `Ascend910B4` + `9.2.1`）。
+5. **硬件边界零 `TBD` 门禁** + **`version_bug` 精确锁 CANN 版本**。
+6. **负样本自测**：`python scripts/build_readme.py --self-test` 自动验证 6 类非法样本全部拦截报错。
 
 ## 2. 本地校验命令
 

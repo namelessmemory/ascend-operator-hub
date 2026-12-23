@@ -1,5 +1,5 @@
-section: "真机微基准实测硬件边界（Measured Hardware Limits）"
-description: "零纸面占位符、零 TBD/TODO；8 条已在公开真机报告中实测得到的启动底噪、屏障代价、噪声区间、L2 复用甜点、JIT 编译耗时与流水线物理上限。"
+section: "910B 系列（Atlas A2）真机微基准实测硬件边界（Measured Hardware Limits）"
+description: "零纸面占位符、零 TBD/TODO；3 条公开 910B3 实测边界 + 8 条云端 910B4（CANN 9.2.1）一手微基准测绘边界。"
 items:
   - id: "HW-910B3-LAUNCH-001"
     title: "910B3 Task-AIV 启动底噪与微秒级循环外占比"
@@ -31,52 +31,82 @@ items:
     verified_at: "2026-12"
     source: "https://github.com/HyosungSink/CANN-AscendC-optimization-Cases/blob/main/13-contest-mhc-expand-a2/docs/mhc_expand_optimization.md"
 
-  - id: "HW-910C-DIE-001"
-    title: "910C 单 Die 执行核数、UB 实测可用空间与 BF16 算力峰值"
-    provenance: "public_verified"
-    soc: ["910C", "Atlas-A3"]
+  - id: "HW-910B4-SPEC-001"
+    title: "实测云端 Ascend 910B4 硬件与 CANN 9.2.1 编译器指纹"
+    provenance: "first_party"
+    soc: ["Ascend910B4", "910B4", "910B", "Atlas-A2"]
     metric_class: "compute_sram"
-    measured_value: "24 AIC / 48 AIV; 192 KB UB (125 KB verified arena); 376 TFLOPS BF16/die (3,008 TFLOPS on 8x910C, 56.52%-59.25% MFU achieved)"
-    measurement_context: "Flash-QSA 与 Faster-LLaVA 8x910C 64G BF16 实测基准"
+    measured_value: "20 AIC / 40 AIV (NpuArch=2201, 1.5 GHz); 32 GiB HBM; 96 MiB L2; 512 KiB L1; 192 KiB UB; bisheng clang 15.0.5"
+    measurement_context: "Ascend910B4.ini + npu-smi 25.5.1 + CANN 9.2.1 (V100R001C12SPC002B201) 环境探针直读"
     verified_at: "2026-12"
-    source: "https://github.com/DAGroup-PKU/ResearchBoost-Agent/blob/ascend/Faster-LLaVA-Ascend/README.md"
+    source: "benchmarks/910b4_microbench/ENV_PROBE.txt"
 
-  - id: "HW-A3-L2-STRIP-001"
-    title: "Ascend 910_9382（A3）L2 常驻 B-Strip 复用带宽与算力实测甜点"
-    provenance: "public_verified"
-    soc: ["910C", "Atlas-A3"]
-    metric_class: "l2_reuse"
-    measured_value: "<= 96 MB B-strip / <= 79 MB Split-K stage in L2; 290.1 TFLOPS achieved (98.5% of BF16 prefill)"
-    measurement_context: "sgl-kernel-npu#1137（Ascend910_9382, CANN 9.2.1）CATLASS SoftFP8 W8A16 prefill_m2048_18944_3584 实测"
+  - id: "HW-910B4-LAUNCH-MATRIX-001"
+    title: "910B4 空核与极小 32B 启动矩阵及 PMU 底噪"
+    provenance: "first_party"
+    soc: ["Ascend910B4", "910B4", "910B", "Atlas-A2"]
+    metric_class: "launch_floor"
+    measured_value: "empty_aiv bd=40: first=9.02 µs (9.42 µs off) / hot=2.32 µs (2.14 µs off); empty_aiv bd=8: hot=1.22 µs (0.94 µs off); copy32_mix_aic bd=4: hot=0.52 µs"
+    measurement_context: "910B4 CANN 9.2.1 独立上下文 repeat=16；PipeUtilization 引入约 +0.18-0.44 µs 空核采集底噪，并观测到 40/gcd(40,b) I-Cache 阶跃"
     verified_at: "2026-12"
-    source: "https://github.com/sgl-project/sgl-kernel-npu/pull/1137"
+    source: "benchmarks/910b4_microbench/MB-01/results.csv"
 
-  - id: "HW-A5-ICACHE-001"
-    title: "Ascend 950（DAV_3510）分级 L1 I-Cache 实测容量边界"
-    provenance: "public_verified"
-    soc: ["Ascend-950", "Atlas-A5"]
-    metric_class: "icache"
-    measured_value: "Cube=32 KiB, Vector=16 KiB, SIMD-VF=8 KiB"
-    measurement_context: "DeepSeek FlashMLA（2026-09-30）Ascend 950 Prefill/Decoding 内核 VLOOP 与 main/drain 融合实测约束"
-    verified_at: "2026-09"
-    source: "https://github.com/deepseek-ai/FlashMLA/blob/main/docs/20260930-ascend-prefill-deep-dive-zh.md"
-
-  - id: "HW-A5-PIPE-001"
-    title: "Ascend 950（DAV_3510）核数、L2/FixPipe 带宽与 L0C rescale 实测代价"
-    provenance: "public_verified"
-    soc: ["Ascend-950", "Atlas-A5"]
-    metric_class: "pipe_limits"
-    measured_value: "32 AIC / 64 AIV (1C2V, 1.65 GHz); 4096 FMA/cyc/AICore; MTE2 issue queue=16/AIV; FixPipe=128 B/cyc/core (1C1V); L2=5 TB/s; L0C identity-matmul rescale=8,192 cycles"
-    measurement_context: "DeepSeek FlashMLA（2026-09-30）Ascend 950 实测瓶颈拆解（达 410 TFLOPS / 95% Prefill, 360 TFLOPS / 83% Decode）"
-    verified_at: "2026-09"
-    source: "https://github.com/deepseek-ai/FlashMLA/blob/main/docs/20260930-ascend-prefill-deep-dive-zh.md"
-
-  - id: "HW-A5-JIT-COST-001"
-    title: "Ascend 950 Triton-Ascend 单次变体 JIT 冷编译耗时实测"
-    provenance: "public_verified"
-    soc: ["Ascend-950", "Atlas-A5"]
-    metric_class: "jit_cost"
-    measured_value: "24.247 s across 63 extra variants (~385 ms/variant) vs 4.99 ms reused"
-    measurement_context: "sgl-kernel-npu#1251（arch35, CANN 9.2.0）新鲜 Triton cache 下扫 B=1..64 的首次调用实测"
+  - id: "HW-910B4-KEYS-001"
+    title: "910B4 模板 Key 数量（1->48）对编译耗时、.text 体积与冷启动影响"
+    provenance: "first_party"
+    soc: ["Ascend910B4", "910B4", "910B", "Atlas-A2"]
+    metric_class: "compile_icache"
+    measured_value: "compile 7.004 s -> 11.187 s (+59.7%); bin 377,512 B -> 559,600 B; .text 109,812 B -> 116,980 B (+7.0 KiB); hot 2.45 -> 2.50 µs"
+    measurement_context: "910B4 CANN 9.2.1 MB-02 固定 32B 拷贝核编译 {1,4,8,16,32,48} 个独立模板 Key（均未跨 2 KiB 单函数页）"
     verified_at: "2026-12"
-    source: "https://github.com/sgl-project/sgl-kernel-npu/pull/1251"
+    source: "benchmarks/910b4_microbench/MB-02/results.csv"
+
+  - id: "HW-910B4-TILING-CLIFF-001"
+    title: "910B4 40 核 GM TilingData 广播读取争抢拐点"
+    provenance: "first_party"
+    soc: ["Ascend910B4", "910B4", "910B", "Atlas-A2"]
+    metric_class: "tiling_bandwidth"
+    measured_value: "dcp_full bd=40 aiv_mte2: 0.106-0.133 µs (8 B-4 KB) -> 0.459 µs (8 KB) -> 0.4875 µs (12 KB, 3.77x); scalar_16B flat 2.50 µs"
+    measurement_context: "910B4 CANN 9.2.1 MB-03 SetDataSize 8 B..12,288 B 扫描，对比 scalar_16B 与 DataCopyPad 整块读入"
+    verified_at: "2026-12"
+    source: "benchmarks/910b4_microbench/MB-03/results.csv"
+
+  - id: "HW-910B4-BW-ROOF-001"
+    title: "910B4 L2 与 HBM 实测双向搬运带宽上限（16 MB vs 64 MB）"
+    provenance: "first_party"
+    soc: ["Ascend910B4", "910B4", "910B", "Atlas-A2"]
+    metric_class: "bandwidth_roof"
+    measured_value: "L2 (16 MB, bd=40): 2,945.7 GB/s (11.391 µs); HBM (64 MB, d=2 UB 80K/96K): 963.08-963.77 GB/s (139.263-139.363 µs)"
+    measurement_context: "910B4 CANN 9.2.1 MB-05（单次直搬）与 MB-07（40 核流水深度 d=1..6）；双向 2x16 MB=32 MB 命中 96 MiB L2，2x64 MB=128 MB 溢出至 HBM"
+    verified_at: "2026-12"
+    source: "benchmarks/910b4_microbench/MB-07/results.csv"
+
+  - id: "HW-910B4-SYNC-LATENCY-001"
+    title: "910B4 单核 PipeBarrier 与 HardEvent Set+Wait 实测延迟表（1,000 次循环）"
+    provenance: "first_party"
+    soc: ["Ascend910B4", "910B4", "910B", "Atlas-A2"]
+    metric_class: "sync_cost"
+    measured_value: "PIPE_MTE2=2.112 ns (3.17 cycles), S_MTE3=2.239 ns, MTE3_MTE2=2.659 ns, PIPE_MTE3=2.675 ns, V_MTE3=2.689 ns, MTE2_V=2.708 ns, MTE2_MTE3=2.709 ns, S_V=2.807 ns, PIPE_V=3.873 ns, PIPE_ALL=4.107 ns, MTE2_S=4.537 ns, V_S=4.545 ns"
+    measurement_context: "910B4 CANN 9.2.1 MB-13 单核连续 1,000 次空依赖循环（1.5 GHz）；作为对照组 volatile noop_loop=6.737 ns"
+    verified_at: "2026-12"
+    source: "benchmarks/910b4_microbench/MB-13/results.csv"
+
+  - id: "HW-910B4-SPILL-CLIFF-001"
+    title: "910B4 AICore 局部栈数组寄存器溢出阈值"
+    provenance: "first_party"
+    soc: ["Ascend910B4", "910B4", "910B", "Atlas-A2"]
+    metric_class: "register_spill"
+    measured_value: "0 B: 1.532 µs, 16 B: 2.195 µs, 64 B: 2.576 µs, 128 B: 3.045 µs, 256 B: 3.681 µs -> 512 B: 19.006 µs (5.17x jump)"
+    measurement_context: "910B4 CANN 9.2.1 MB-14 在标准双缓冲搬运循环内加入 0..512 B 防优化局部数组，观测 aiv_scalar_us 拐点"
+    verified_at: "2026-12"
+    source: "benchmarks/910b4_microbench/MB-14/results.csv"
+
+  - id: "HW-910B4-L2-SECTOR-001"
+    title: "910B4 40 核并发写 GM False Sharing 与 L2 写合并边界"
+    provenance: "first_party"
+    soc: ["Ascend910B4", "910B4", "910B", "Atlas-A2"]
+    metric_class: "cacheline_coherency"
+    measured_value: "pitch 4B=413.838 µs (10.13x), 16B=330.387 µs (8.09x), 32B=168.554-168.794 µs (4.13x), 64B=95.072-95.232 µs (2.33x), 128B=51.50-51.83 µs (1.27x), 256B=40.762-40.892 µs (1.00x), 512B=42.24 µs"
+    measurement_context: "910B4 CANN 9.2.1 MB-18 40 核 x 256 次 DataCopyPad 写；write_bytes=4/16/32/64/128 B 在相同 pitch 下耗时完全一致"
+    verified_at: "2026-12"
+    source: "benchmarks/910b4_microbench/MB-18/results.csv"

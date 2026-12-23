@@ -1,0 +1,56 @@
+=== DATE ===
+2026-12-23T15:32:41Z
+=== NPU-SMI ===
++------------------------------------------------------------------------------------------------+
+| npu-smi 25.5.1                   Version: 25.5.1                                               |
++---------------------------+---------------+----------------------------------------------------+
+| NPU   Name                | Health        | Power(W)    Temp(C)           Hugepages-Usage(page)|
+| Chip                      | Bus-Id        | AICore(%)   Memory-Usage(MB)  HBM-Usage(MB)        |
++===========================+===============+====================================================+
+| 2     910B4               | OK            | 91.8        37                0    / 0             |
+| 0                         | 0000:C2:00.0  | 0           0    / 0          2936 / 32768         |
++===========================+===============+====================================================+
++---------------------------+---------------+----------------------------------------------------+
+| NPU     Chip              | Process id    | Process name             | Process memory(MB)      |
++===========================+===============+====================================================+
+| No running processes found in NPU 2                                                            |
++===========================+===============+====================================================+
+=== CANN VERSION ===
+lrwxrwxrwx 1 root root 28 Nov 18 14:24 /usr/local/Ascend/cann -> /usr/local/Ascend/cann-9.2.1
+package_name=Ascend-cann-toolkit
+version=9.2.1
+innerversion=V100R001C12SPC002B201
+compatible_version=[V100R001C15],[V100R001C23],[V100R001C10],[V100R001C11],[V100R001C12]
+arch=aarch64
+os=linux
+path=/usr/local/Ascend/cann-9.2.1
+/usr/local/Ascend/cann-9.2.1/query_pkg_version.sh
+/usr/local/Ascend/cann-9.2.1/opp/version.info
+/usr/local/Ascend/cann-9.2.1/opp/scene.info
+/usr/local/Ascend/cann-9.2.1/var/ascend_package_db.info
+/usr/local/Ascend/cann-9.2.1/compiler/version.info
+/usr/local/Ascend/cann-9.2.1/aarch64-linux/ascend_toolkit_install.info
+/usr/local/Ascend/cann-9.2.1/aarch64-linux/ascend_ops_install.info
+=== BISHENG ===
+2026-10-23T10:55:39+08:00 clang version 15.0.5 (clang-5c68a1cb1231 flang-5c68a1cb1231)
+Target: aarch64-unknown-linux-gnu
+Thread model: posix
+InstalledDir: /usr/local/Ascend/cann-9.2.1/bin
+=== SOC INI SUMMARY ===
+SoC_version=Ascend910B4
+Short_SoC_version=Ascend910B
+NpuArch=2201
+ai_core_cnt=20
+cube_core_cnt=20
+vector_core_cnt=40
+memory_size=34359738368
+l2_size=100663296
+cube_freq=1500
+vec_calc_size=128
+l1_size=524288
+ub_size=196608
+=== CPU / MEM ===
+16
+               total        used        free      shared  buff/cache   available
+Mem:           1.5Ti        21Gi       1.4Ti       433Mi        88Gi       1.4Ti
+Swap:             0B          0B          0B

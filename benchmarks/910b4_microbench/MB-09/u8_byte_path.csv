@@ -1,0 +1,3 @@
+n_calls,first_us,start_us,hot_us,calls_us,first_aiv_icache_miss,hot_aiv_icache_miss,aiv_time_us,aiv_scalar_us,aiv_vec_us,aiv_mte2_us,aiv_mte3_us,aic_time_us,aic_scalar_us,aic_mte1_us,aic_mte2_us,aic_fixpipe_us,aic_icache_miss,task_type,block_num,shape,primitive,out_bytes,onchip_gbs_per_core
+16,6.06,5.52,4.39,6.060;3.120;5.660;2.980;5.520;3.000;5.742;3.020;6.100;3.040;5.740;2.920;6.180;2.900;5.820;2.920,0.204,0.2,3.862,0.928,1.102,0.897,0.267,0.0,0.0,0.0,0.0,0.0,0.0,AI_VECTOR_CORE,1,u8_8192B,u8_cast_gather_cast,8192,4.04
+16,3.84,3.84,2.81,3.840;1.780;3.840;1.740;3.940;1.780;4.020;1.820;3.820;1.760;3.780;1.760;3.860;1.780;3.860;1.840,0.242,0.2015,2.3025,0.876,0.132,0.4055,0.262,0.0,0.0,0.0,0.0,0.0,0.0,AI_VECTOR_CORE,1,u8_8192B,u8_or_byte_mask_stitch,8192,8.13

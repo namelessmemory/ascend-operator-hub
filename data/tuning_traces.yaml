@@ -1,86 +1,6 @@
-section: "公开真机多步消融轨迹库（Empirical Tuning Traces）"
-description: "7 条跨 910B3 / 910C / Ascend 950 的真实多步调优轨迹，含保留收益、证伪项与回滚路径。"
+section: "910B 系列（Atlas A2）Ascend C++ 实测轨迹库（Empirical Tuning Traces）"
+description: "严格限定 910B / Atlas-A2 Ascend C++；包含 1 条公开 910B3 多步消融轨迹与 1 条完整 MB-01..MB-18 云端 910B4（CANN 9.2.1）微基准执行轨迹。"
 items:
-  - id: "TRACE-A5-SGL-TILELANG-001"
-    title: "sgl-kernel-npu#1134（Ascend 950PR）：Triton Masked -> Two-Loop -> TileLang 端到端 4.50x"
-    provenance: "public_verified"
-    soc: ["Ascend-950", "Atlas-A5"]
-    cann_versions: ["9.2.0"]
-    op_class: ["attention", "rmsnorm", "triton", "tilelang"]
-    baseline: "v3 Masked Triton qsa prefill512 高达 7,649.3 µs（aiv_vec 91.9%, aic_mac 1.9%）；Qwen3.8-Flash-Next TP=1 c=16 仅 105.24 tok/s"
-    final_result: "prefill512 降至 377 µs（20.3x）；MixedKernel 108.7 -> 69.4 µs；decode16 422.3 -> 232.6 µs；E2E c=16 达 473.97 tok/s（4.50x）"
-    steps:
-      - "Step 1（架构跃迁）：单循环 masked 2D 间接 load 拆为 Two-Loop 无掩码 Cube Triton，prefill512 从 7,649.3 -> 377 µs（20.3x）"
-      - "Step 2（保留）：TileLang T.MixedKernel 关闭动态 CV pipeline，aiv_mte2 从 71.7% -> 1.4%（51x，108.7 -> 69.4 µs）"
-      - "Step 3（保留）：将 1-slot 离散 gather 合并为 4-slot 2 KB burst DMA，decode16 rand4 从 422.3 -> 232.6 µs（1.82x）"
-      - "Step 4（融合）：SimdVF 单遍融合 grouped_gemma_rmsnorm（R=512: 58.8 -> 39.3 µs）与 hc_combine_and_norm（8.03 -> 4.47 µs），E2E c=16 105.24 -> 473.97 tok/s（4.50x）"
-    verified_at: "2026-12"
-    source: "https://github.com/sgl-project/sgl-kernel-npu/pull/1134"
-
-  - id: "TRACE-A3-SOFTFP8-CATLASS-001"
-    title: "sgl-kernel-npu#1137（910C）：CATLASS SoftFP8 W8A16 Matmul/GMM 2.13x-2.82x 调优轨迹"
-    provenance: "public_verified"
-    soc: ["910C", "Atlas-A3"]
-    cann_versions: ["9.2.1"]
-    op_class: ["quant", "matmul", "moe", "cube"]
-    baseline: "MM Prefill (1024,7168,7168) 为 865.3 µs（aic_mac=0.379, aiv_vec=0.921）；GMM Skewed 为 2,856.6 µs"
-    final_result: "MM Prefill 405.7 µs（2.13x, aic_mac=0.809）；prefill_m2048 290.1 TFLOPS（98.5% BF16）；GMM Skewed 2,122.6 µs（1.35x, 偏斜极端 2.82x）；Qwen2.5-7B 显存 14.24 -> 8.13 GB"
-    steps:
-      - "Step 1（保留）：AIV prologue 采用无 workspace 5 指令位运算 E4M3FN->FP16 + Level-0 NORMAL 指令消除 MOV CTRL 切换"
-      - "Step 2（保留）：L2 常驻 B-strip 复用（<=96 MB / <=79 MB），一次性 FP8 权重加载设置 CACHE_MODE_DISABLE"
-      - "Step 3（保留）：小 M Decode 走 Split-K（24 AIC + 48 AIV 协作归约），GMM 引入降序 M LPT 调度与零 token 专家跳过"
-    verified_at: "2026-12"
-    source: "https://github.com/sgl-project/sgl-kernel-npu/pull/1137"
-
-  - id: "TRACE-910C-LLAVA-001"
-    title: "Faster-LLaVA-Ascend（8x910C BF16）：18,769.6 ms (8.7% MFU) -> 2,906.7 ms (56.52% MFU)"
-    provenance: "public_verified"
-    soc: ["910C", "Atlas-A3"]
-    cann_versions: ["8.5.1+"]
-    op_class: ["attention", "training", "fusion"]
-    baseline: "未修改 HF 基线：18,769.6 ms/step（8.7% MFU，32.34 GiB）；HF 4D mask 静默禁用 NPU FlashAttention"
-    final_result: "6.457x（2,906.7 ms，56.52% MFU）；CANN 8.5.1 达 2,744.1 ms（6.84x，59.25% MFU）；真实 mix665k 300 步 13,394.4 -> 3,170.9 ms（4.224x）"
-    steps:
-      - "Step 1（保留）：消除 HF 4D attention mask，改用 Sequence Packing + TND varlen NPU FA（注意力 25x，消除 33%-50% padding 浪费）"
-      - "Step 2（保留）：融合 npu_rms_norm / npu_rotary_mul / npu_swiglu，修复 FSDP micro-batch no_sync 并均衡 rank 序列长度，初版达 3,537.5 ms（5.306x）"
-      - "Step 3（迭代验证）：Frozen Judge N1 持续推进至 2,906.7 ms（6.457x，56.52% MFU），CANN 8.5.1 达 2,744.1 ms（6.84x，59.25% MFU）"
-      - "Step 4（真实数据集复核）：llava_v1_5_mix665k.json 300 步配对 13,394.4 -> 3,170.9 ms（4.224x），50 步 Val Loss 0.833629 vs 0.833666"
-    verified_at: "2026-12"
-    source: "https://github.com/DAGroup-PKU/ResearchBoost-Agent/blob/ascend/Faster-LLaVA-Ascend/README.md"
-
-  - id: "TRACE-A5-FLASHMLA-001"
-    title: "DeepSeek FlashMLA：Ascend 950（A5）DSA Prefill 95% / Decoding 83% 演进轨迹"
-    provenance: "public_verified"
-    soc: ["Ascend-950", "Atlas-A5"]
-    cann_versions: ["9.2+"]
-    op_class: ["attention", "mla", "prefill", "decode"]
-    baseline: "1C1V 绑定撞上 MTE2 Q=16、Dequant 与 FixPipe 128 B/cyc 三重墙；稀疏 GM->L1 撞 5 TB/s L2 带宽墙；L0C 单位阵 rescale 耗 8,192 cycles"
-    final_result: "Prefill 达到 410 TFLOPS（95% 峰值利用率），Decoding 达到 360 TFLOPS（83% 峰值利用率）"
-    steps:
-      - "Step 1（否定）：弃用 1C1V（FixPipe 128 B/cyc 需 B_TOPK > 73.14），转向 1C2V 协同架构"
-      - "Step 2（保留）：以 gather2（burst_count=2）+ token data/scale 同址布局替换稀疏 GM->L1 直搬"
-      - "Step 3（否定）：弃用单位阵 Matmul L0C rescale（8,192 cycles），改用 RESCALE_THRES=6 跳过非必要 rescale"
-      - "Step 4（保留）：引入 VLOOP 与融合 main/drain 循环适配 Cube 32K / Vector 16K / SIMD-VF 8K I-Cache，达成 410 / 360 TFLOPS"
-    verified_at: "2026-09"
-    source: "https://github.com/deepseek-ai/FlashMLA/blob/main/docs/20260930-ascend-prefill-deep-dive-zh.md"
-
-  - id: "TRACE-A3-BMMS-001"
-    title: "BatchMatmul+MaxSum（Atlas-A3）多日分桶消融与反例回滚轨迹"
-    provenance: "public_verified"
-    soc: ["910C", "Atlas-A3"]
-    cann_versions: ["9.0.0"]
-    op_class: ["matmul", "cube", "splitk"]
-    baseline: "(1,64,64,32) 初始 1,958.7 µs；(64,32,64,64) 误入 Scalar 兜底 WA 且 11,684.7 µs；OJ case 15 为 33.14 µs"
-    final_result: "(1,64,64,32) 降至 14.2 µs；(64,32,64,64) 切 Cube 后通过且降至 29.6 µs（395x）；OJ case 15 降至 15.75 µs（2.10x）"
-    steps:
-      - "Step 1（保留/红线）：限制 Scalar 路径仅 B*M*N*K<=8192，修复 (64,32,64,64) WA（11,684.7 -> 29.6 µs），(1,64,64,32) 优化至 14.2 µs"
-      - "Step 2（回滚）：尝试 Matmul 直写 UB 省 GM 往返，64x4096x128 退化 82.8 -> 112.9 µs（+36%），未对齐 N-tail 至 ms 级"
-      - "Step 3（保留）：改用双缓冲 GM C scratch + 异步 IterateAll，实测 47.8 -> 38.1 µs 及 85.7 -> 66.8 µs"
-      - "Step 4（分桶保留/回滚）：N-Split 在小 M 下 82.8 -> 23.8 µs，但在 M=512,N=2048,K=128 退化 83.2 -> 190.3 µs（+129%）已回滚"
-      - "Step 5（甜点锁定）：短 M 长 K 启用 Split-K，K_block=1024 使 OJ case 15 从 33.14 -> 15.75 µs（2.10x）；K_block=512（25.7 -> 33.5 µs）与 2048（15.75 -> 16.16 µs）均退化放弃"
-    verified_at: "2026-12"
-    source: "https://github.com/HyosungSink/CANN-AscendC-optimization-Cases/blob/main/12-contest-batchmatmul-maxsum-a3/docs/optimal_log.md"
-
   - id: "TRACE-910B3-SINKHORN-001"
     title: "mhc_sinkhorn（910B3）标量 3,048.97 µs -> 向量 28.16 µs 与跨步 DMA/屏障证伪轨迹"
     provenance: "public_verified"
@@ -96,17 +16,17 @@ items:
     verified_at: "2026-12"
     source: "https://github.com/HyosungSink/CANN-AscendC-optimization-Cases/blob/main/14-contest-mhc-sinkhorn-a2/docs/mhc_sinkhorn_optimization.md"
 
-  - id: "TRACE-910C-FLASHQSA-001"
-    title: "Flash-QSA（910C）消除 64K Prefill TIMEOUT 并实现 8-NPU Decode 3.29x 加速轨迹"
-    provenance: "public_verified"
-    soc: ["910C", "Atlas-A3"]
-    cann_versions: ["8.2.RC1"]
-    op_class: ["attention", "prefill", "decode"]
-    baseline: "64K Prefill 稠密布尔 mask 分配 >40 GiB 触发 AICORE_TIMEOUT (507014)；8-NPU 48L 64K Decode 为 131.54 ms/tok"
-    final_result: "B=1 64K Decode 达 0.0396 ms；B=32 加速 5.36x；8-NPU 48L 64K Decode 降至 40.02 ms/tok（3.29x），Prefill 加速 1.52x"
+  - id: "TRACE-910B4-MICROBENCH-001"
+    title: "Ascend 910B4（CANN 9.2.1）MB-01..MB-18 完整 18 项微基准实测与自纠审计轨迹"
+    provenance: "first_party"
+    soc: ["Ascend910B4", "910B4", "910B", "Atlas-A2"]
+    cann_versions: ["9.2.1"]
+    op_class: ["microbench", "dma", "ub", "icache", "atomic", "reduce"]
+    baseline: "V9 仅含公开二手数据且混杂非 910B 架构；缺乏 910B 底层启动、2D DataCopyPad、UB 重排、Bank 冲突、栈溢出与 False Sharing 一手 CSV"
+    final_result: "完成 18/18 项微基准与 ENV_PROBE.txt（共 20 份原始文件归档至 benchmarks/910b4_microbench/），检出 3 项一手红线（WholeReduceSum reps=256 回绕 4x、DAV_2201 无 L1->GM DataCopy、MIX_AIV_1_0 msprof 无 op_summary）"
     steps:
-      - "Step 1（修复红线）：以 S_sub=1024 分块与 UB 内 expand_bool_mask 替代稠密 mask（>40 GiB -> <=64 MB），消除 507014 超时"
-      - "Step 2（保留）：实现 48-AIV Split-K FlashDecoding（125 KB < 192 KB UB arena + 3x GQA 复用 + 1 次批量 HardEvent::V_S 替代 PIPE_ALL）"
-      - "Step 3（保留）：S>=128 自动分流至 Cube FIA，实现 B=16 6.409 -> 1.268 ms（5.05x）、B=32 12.519 -> 2.334 ms（5.36x）及 8-NPU Decode 3.29x / Prefill 1.52x"
+      - "Step 1（环境锁定）：确认实测机为 Ascend910B4 (NpuArch=2201, 20 AIC / 40 AIV, 32 GiB HBM, 96 MiB L2, 192 KiB UB, 512 KiB L1, 1.5 GHz) + CANN 9.2.1，绝不混标为 910B3 或 9.1.0"
+      - "Step 2（组 A/B/C 测绘）：完成 MB-01..MB-10；发现 MB-09 初版多 shape 混跑导致行标签偏移，立即改为每 shape 独立一次 msprof 重测全 8 shape（60 行，揭示 raw_ptr_u32==getset_u32 均锁死 0.26 GB/s）"
+      - "Step 3（组 D/E 与自纠）：修复 MB-16 循环交织导致的 slice 缺失（分离循环重跑 36 行全 PASS，atom_ok=1, ws_ok=1）；在 MB-17 捕获 WholeReduceSum repeatTimes=256 静默返回 4096.00（4x 错误）；在 MB-18 锁定 256B False Sharing 边界（4B pitch 413.84 µs vs 256B 40.84 µs，差 10.13x）"
     verified_at: "2026-12"
-    source: "https://github.com/DAGroup-PKU/ResearchBoost-Agent/blob/ascend/Flash-QSA-Ascend/README.md"
+    source: "benchmarks/910b4_microbench/ENV_PROBE.txt"

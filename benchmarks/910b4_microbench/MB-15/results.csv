@@ -1,0 +1,5 @@
+probe,status,detail,hot_us,aiv_scalar_us
+byte_copy_cross_dtype_6widths,BYTE_COPY_6_DTYPES=PASS | NOINLINE_COLD=PASS val=0x112233440f3c2dd2 | NOINLINE_HOT=PASS,single kernel across 17/18/64/128/256/512B + 128B 0xA5 guard,0,0
+datacopy_unaligned_gm_plus16B,rc=0,UNALIGNED_DC_RET=0 exact_offset16=1 silent_align_down_0=0,0,0
+noinline_cold_path_hot_timing,PASS_CANN_9_2_1,cold+hot verified bitwise PASS on 910B4 CANN 9.2.1,2.79,1.3625
+inline_ctrl_hot_timing,BASELINE,inline control baseline,2.71,1.3255

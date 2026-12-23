@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-'''Validate V9 pure-empirical schemas, staleness, source diversity, and provenance URL reachability.'''
+'''Validate V10 910B pure-empirical schemas, staleness, benchmark CSV presence, and provenance URL reachability.'''
 import argparse
 import datetime
 import json
@@ -20,7 +20,7 @@ def _months_old(ym: str, now: datetime.date) -> int:
 
 
 def _check_url(url: str, timeout: int = 12) -> tuple[bool, str]:
-    headers = {"User-Agent": "ascend-operator-hub-freshness/9.0"}
+    headers = {"User-Agent": "ascend-operator-hub-freshness/10.0"}
     for method in ("HEAD", "GET"):
         req = urllib.request.Request(url, headers=headers, method=method)
         try:
@@ -39,7 +39,7 @@ def _check_url(url: str, timeout: int = 12) -> tuple[bool, str]:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Check V9 pure-empirical hub freshness and provenance links")
+    parser = argparse.ArgumentParser(description="Check V10 910B pure-empirical hub freshness and provenance links")
     parser.add_argument("--offline", action="store_true", help="Skip HTTP provenance URL checks")
     parser.add_argument("--max-age-months", type=int, default=12, help="Staleness warning threshold in months")
     parser.add_argument("--json", action="store_true", help="Emit JSON report")
@@ -51,6 +51,7 @@ def main() -> int:
 
     stats = {}
     urls_to_check: set[str] = set()
+    bench_refs: set[str] = set()
     source_repos: set[str] = set()
 
     if not errors:
@@ -68,6 +69,8 @@ def main() -> int:
                     segs = [s for s in urlparse(src).path.split("/") if s]
                     if len(segs) >= 2:
                         source_repos.add(f"{segs[0]}/{segs[1]}")
+            elif src.startswith("benchmarks/"):
+                bench_refs.add(src)
 
         stats = {
             "redlines": len(rl),
@@ -78,8 +81,10 @@ def main() -> int:
             "traces": len(tt),
             "measured_hw_limits": len(hl),
             "operational_rules": datasets.get("_or_count", 0),
-            "provenance_public_verified": sum(1 for x in all_items if x["provenance"] == "public_verified"),
             "provenance_first_party": sum(1 for x in all_items if x["provenance"] == "first_party"),
+            "provenance_public_verified": sum(1 for x in all_items if x["provenance"] == "public_verified"),
+            "benchmark_files_archived": len(datasets.get("_bench_files", [])),
+            "benchmark_refs_checked": len(bench_refs),
             "unique_source_repos": len(source_repos),
             "source_repos": sorted(source_repos),
         }
@@ -89,7 +94,6 @@ def main() -> int:
                 age = _months_old(x["verified_at"], now)
                 if age > args.max_age_months:
                     warnings.append(f"stale version_bug redline {x['id']} ({x['verified_at']}, {age}m old)")
-
         for x in es:
             age = _months_old(x["verified_at"], now)
             if age > args.max_age_months:
@@ -113,7 +117,7 @@ def main() -> int:
         for e in errors:
             print(f"[ERROR] {e}", file=sys.stderr)
         if not errors:
-            print("[OK] V9 freshness check passed.")
+            print("[OK] V10 freshness check passed.")
     return 1 if errors else 0
 
 
