@@ -1,4 +1,4 @@
-name: Check External Links
+name: Check Provenance URLs
 
 on:
   schedule:
@@ -6,12 +6,12 @@ on:
   workflow_dispatch:
 
 jobs:
-  linkChecker:
+  check-links:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Check links in README, data, knowledge, and CONTRIBUTING
-        uses: lycheeverse/lychee-action@v2
+      - uses: actions/setup-python@v5
         with:
-          args: --verbose --no-progress 'README.md' 'data/*.yaml' 'knowledge/*.md' 'CONTRIBUTING.md'
-          fail: true
+          python-version: "3.12"
+      - name: Validate provenance URL reachability across data/*.yaml
+        run: python scripts/check_freshness.py --json

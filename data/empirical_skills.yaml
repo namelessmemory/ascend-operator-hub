@@ -1,291 +1,301 @@
-section: "实战实证经验库：Kernel Skill 三元组 σ = (c, s, e)"
-description: "纯性能实证实例库（与 data/verified_redlines.yaml 绝对红线彻底物理隔离）：记录 verified 正向提速案例与 anti_pattern 性能反模式（特定工况变慢/测不准，非必炸红线），均含证据等级与复核日期。"
+section: "实测经验三元组库（Empirical Skills σ = (c, s, e)）"
+description: "100% 收录量化实测经验：含 verified 正例与 anti_pattern 已证伪反例，严格仅允许 L1（真机前后对比/对照实验）与 L2（开源/官方实测指标），严禁 L3 无量化猜测。"
 items:
-  - id: "KS-A5-1C1V-001"
-    title: "Ascend 950 稀疏 Attention / 量化解码严禁强用 1C1V 省核"
-    kind: "anti_pattern"
-    tier: "S"
-    evidence_grade: "L1"
-    soc: ["Ascend-950", "Atlas-A5"]
-    cann: "9.2+"
-    cann_tested: ["9.2"]
-    reverify_on_upgrade: "major"
-    verified_at: "2026-09"
-    op_class: ["attention", "mla", "quantization"]
-    condition: "Ascend 950（Atlas A5），DSA/FlashMLA 类稀疏注意力或 FP8/FP4 KV Cache 解码（h_q=64, d=512），试图只配 1 个 AIV（1C1V）留出另一个 AIV 跑通信"
-    strategy: "使用 1C2V（每 AIC 配对 2 个 AIV）分摊 MTE2 发射、反量化、FixPipe 搬出与 Softmax 开销"
-    evidence: "反例（三重瓶颈）：① 单个 AIV 最多 16 个在途 MTE2 请求（gather2 下仅能搬 32 token）；② Decoding 反量化跟不上 Cube 吞吐；③ 1C1V 下 FixPipe 128 B/cyc/core 要求 B_TOPK > 73.14（实际需 96~128 撑爆 UB）；切回 1C2V 后 Prefill 达 410 TFLOPS (95%)、Decoding 达 360 TFLOPS (83%)"
-    source: "https://github.com/deepseek-ai/FlashMLA/blob/main/docs/20260930-ascend-prefill-deep-dive-zh.md"
-    added_at: "2026-12"
-
-  - id: "KS-A5-BIU-001"
-    title: "Ascend 950 稀疏 KV 严禁直接从 GM 搬向 L1 并期望随路合并"
-    kind: "anti_pattern"
-    tier: "S"
-    evidence_grade: "L1"
-    soc: ["Ascend-950", "Atlas-A5"]
-    cann: "9.2+"
-    cann_tested: ["9.2"]
-    reverify_on_upgrade: "major"
-    verified_at: "2026-09"
-    op_class: ["attention", "mla", "memory"]
-    condition: "Ascend 950 上按 indices 稀疏读取 `[s_kv, d_qk]` ND 格式 KV token 到 L1 做 NZ Cube 计算，试图用带 stride 的 GM->L1 直接完成 ND2NZ"
-    strategy: "改为先将 KV token 经 MTE2 从 GM 拷贝至 UB，使用 SIMD VF（asc_loadalign_postupdate + vsstb + +1 行 padding 防 Bank 冲突）完成 ND2NZ，再经 MTE3 搬入 L1"
-    evidence: "反例：实测 AI Core 内 BIU 仅在源和目的都连续时触发访存合并；“源连续、目的带 B_TOPK*32B stride 不连续”无法合并，导致 L2 带宽利用率极低并成为整体瓶颈"
-    source: "https://github.com/deepseek-ai/FlashMLA/blob/main/docs/20260930-ascend-prefill-deep-dive-zh.md"
-    added_at: "2026-12"
-
-  - id: "KS-A5-ACCUM-001"
-    title: "Ascend 950 FlashAttention 严禁把 Rescale Accumulator 常驻 L0C 并回乘单位阵"
-    kind: "anti_pattern"
-    tier: "S"
-    evidence_grade: "L1"
-    soc: ["Ascend-950", "Atlas-A5"]
-    cann: "9.2+"
-    cann_tested: ["9.2"]
-    reverify_on_upgrade: "major"
-    verified_at: "2026-09"
-    op_class: ["attention", "mla", "cube"]
-    condition: "Online Softmax 触发 rescale-O 时，L0C 不支持原地乘标量，试图将 accumulator 拉回 UB 缩放后再通过乘单位阵放回 L0C"
-    strategy: "将 FP32 out_accum 维护在 Vector Core（UB）上，仅在未触发 skip-scale（RESCALE_THRES=6）时将 L0C 部分和搬出并累加至 Vector Core"
-    evidence: "反例：把 64×512 矩阵从 UB 放回 L0C 至少需做 64×64×512 FP32 MMAD；为保精度关闭 HF32 时 Cube 仅 256 FMA/cyc/core，单次耗时高达 8192 周期，性能不可接受"
-    source: "https://github.com/deepseek-ai/FlashMLA/blob/main/docs/20260930-ascend-prefill-deep-dive-zh.md"
-    added_at: "2026-12"
-
-  - id: "KS-PROF-001"
-    title: "Profiling 同名 OP Type 混叠统计与 WAIT_ANCHOR 假热点误归因"
-    kind: "anti_pattern"
-    tier: "S"
-    evidence_grade: "L2"
-    soc: ["generic"]
-    cann: "8.0+ / 9.0+"
-    cann_tested: ["8.x", "9.0+"]
-    reverify_on_upgrade: "major"
-    verified_at: "2026-12"
-    op_class: ["all"]
-    condition: "使用 msprof / torch_npu.profiler 做优化前后对比或全链路热点排序时"
-    strategy: "优化前后对照组必须使用不同 OP Type 名称或独立采集进程目录；排序热点前先剔除 wait_ratio = Wait/(Total+Wait) > 0.95 且自身耗时 < 100 us 的等待锚点算子，并排查采集边界截断与未掩盖 AI_CPU 任务"
-    evidence: "反例：msprof 按 OP Type 聚合统计，同名 Kernel 会把优化前后数据混叠得出虚假加速/回退；将 WAIT_ANCHOR 小算子（wait_ratio > 0.95, < 100 us）误作主瓶颈会完全浪费调优轮次"
-    source: "Ascend/agent-skills"
-    added_at: "2026-12"
-
-  - id: "KS-UB-001"
-    title: "盲目开启 Double Buffer 导致单次 Tile 碎裂远低于 16 KiB"
-    kind: "anti_pattern"
-    tier: "S"
-    evidence_grade: "L3"
-    soc: ["910B", "Atlas-A2", "Atlas-A3"]
-    cann: "8.0+ / 9.0+"
-    cann_tested: ["8.x", "9.0+"]
-    reverify_on_upgrade: "major"
-    verified_at: "2026-12"
-    op_class: ["vector", "memory"]
-    condition: "UB 可用空间紧张（192 KiB 需同时容纳输入/输出/FP32 Cast 临时 Tensor），启用 BUFFER_NUM=2 后单次 DataCopy 搬运字节数被砍半并跌至远低于 16 KiB 饱和线"
-    strategy: "禁止无条件默认开启 BUFFER_NUM=2；先核算双缓冲后单次 Tile 大小，优先用 TQueBind 省出一半 UB，并实测对比 BUFFER_NUM=1 与 2 的真机中位数耗时"
-    evidence: "反例：Tile 砍半过碎导致 DMA 发射次数翻倍，搬运带宽大幅掉坡，端到端耗时反慢于单缓冲大包搬运；仅在分块数 >= 2 且单包接近饱和线时双缓冲才有稳定正向收益"
-    source: "Ascend/agent-skills"
-    added_at: "2026-12"
-
-  - id: "KS-SYNC-001"
-    title: "Mix 融合核默认误用同步 Iterate<true>() 引发每次迭代核间阻塞"
-    kind: "anti_pattern"
-    tier: "S"
-    evidence_grade: "L3"
-    soc: ["910B", "Atlas-A2", "Atlas-A3"]
-    cann: "8.0+ / 9.0+"
-    cann_tested: ["8.x", "9.0+"]
-    reverify_on_upgrade: "major"
-    verified_at: "2026-12"
-    op_class: ["mix", "cube", "fusion"]
-    condition: "Atlas A2/A3 分离架构 Mix 融合算子（1 AIC 配对 2 AIV），循环调用 Matmul 高阶 API Iterate 进行多轮分块计算"
-    strategy: "默认首选异步 mm.template Iterate<false>()（仅首次迭代发核间同步），配合双块环形 Workspace + CrossCoreSetFlag/CrossCoreWaitFlag 及 GetSubBlockIdx() 均分两个 AIV；仅在防地址踩踏且实测必需时回退 <true>"
-    evidence: "反例：同步 Iterate<true>() 每次迭代都在 AIC 与 AIV 间往返发同步消息，导致 trace.json 出现高频锯齿状气泡、重叠因子显著偏低"
-    source: "Ascend/agent-skills"
-    added_at: "2026-12"
-
   - id: "KS-ICACHE-001"
-    title: "将核函数 .o 体积压入 32 KiB L1 I-Cache 以内"
+    title: "将 kernel .o 体积压入 32 KiB L1 I-Cache 以消除取指抖动"
     kind: "verified"
-    tier: "S"
     evidence_grade: "L1"
-    soc: ["910B", "Atlas-A2", "Atlas-A3"]
-    cann: "9.0+"
-    cann_tested: ["9.1.0"]
-    reverify_on_upgrade: "major"
+    soc: ["910B", "Atlas-A2"]
+    cann_versions: ["9.1.0"]
+    op_class: ["generic", "vector", "cube"]
+    condition: "单核热点循环或融合算子编译产物 .o 超过 32 KiB L1 I-Cache 容量预算"
+    strategy: "精简热路径模板展开与冗余分支，将关键 kernel .o 严格压缩到 32 KiB 以内（避免使用 CANN 9.1.0 下会导致 WA 的设备端 noinline）"
+    evidence: "field-tuning v36 实测：.o 压缩到 22.2 KiB / 26.3 KiB 后立竿见影提速；对比 v37/v38 对冷路径加 __attribute__((noinline)) 直接触发编译器 Bug 线上 WA 0 分"
     verified_at: "2026-12"
-    op_class: ["all"]
-    condition: "Ascend C Kernel 编译产物（单个核函数 .o / 指令段）膨胀接近或超过 32 KiB，尤其是多分支、多循环展开或重模板特化的核函数"
-    strategy: "把 .o 体积作为每次改动的硬门禁指标，通过裁剪冗余分支、精简模板实例化、消除重复内联与拆分过重路径，将设备端 .o 严格压在 32 KiB L1 I-Cache 容量以内（禁止在 CANN 9.1.0 使用 __attribute__((noinline))）"
-    evidence: "正例：v36 将关键核 .o 体积压到 22.2 KiB / 26.3 KiB（< 32 KiB）后，指令缓存抖动显著缓解，实测提速效果立竿见影"
-    source: "field-tuning"
-    added_at: "2026-12"
+    source: "field-tuning:v36"
 
   - id: "KS-TPL-001"
-    title: "缩减模板实例化槽位（7-slot → 4-slot / 2-slot）"
+    title: "收敛模板槽位（7-slot -> 4-slot / 2-slot）降低二进制膨胀与分发开销"
     kind: "verified"
-    tier: "S"
-    evidence_grade: "L1"
-    soc: ["910B", "Atlas-A2", "Atlas-A3"]
-    cann: "8.0+ / 9.0+"
-    cann_tested: ["9.1.0"]
-    reverify_on_upgrade: "major"
+    evidence_grade: "L2"
+    soc: ["910B", "Atlas-A2"]
+    cann_versions: ["9.1.0"]
+    op_class: ["generic", "dispatch"]
+    condition: "Kernel 采用过多编译期模板分支（如 7 槽位）导致 .o 膨胀、编译变慢与分发判断开销增加"
+    strategy: "按实际热点桶合并模板槽位，从 7-slot 收敛至 4-slot 或 2-slot，配合编译后立即核查 .o 体积与全量精度用例"
+    evidence: "field-tuning 实测：7-slot -> 4-slot / 2-slot 显著降低二进制膨胀与调度开销，并辅助 v36 将 .o 控制在 22.2K/26.3K (< 32 KiB)"
     verified_at: "2026-12"
-    op_class: ["all"]
-    condition: "Kernel 采用过多编译期模板槽位（如按 dtype / mode / align 笛卡尔积展开 7 个以上 slot），导致二进制膨胀、编译慢、分发分支重"
-    strategy: "合并低差异或低频模板槽位，收敛至 4-slot 或 2-slot 主干路径，仅对实测性能差异显著的热路径保留独立特化"
-    evidence: "正例：从 7-slot 精简为 4-slot / 2-slot 后，明显降低设备端二进制膨胀与调度分派开销，并更易于满足 32 KiB L1 I-Cache 约束"
-    source: "field-tuning"
-    added_at: "2026-12"
+    source: "field-tuning:slot-reduction"
+
+  - id: "KS-CAST-001"
+    title: "causal_conv1d FP32 cast-once 环形复用 + 均分 MAX_DIM_TILE_SIZE"
+    kind: "verified"
+    evidence_grade: "L1"
+    soc: ["910B2", "Atlas-A2"]
+    cann_versions: ["9.0.0+"]
+    op_class: ["conv1d", "vector"]
+    condition: "causal_conv1d 反复在低精度与 FP32 间重复 cast，且 dim=6144 等宽度在 tile=4096 时产生 4096+2048 偏斜尾块"
+    strategy: "将输入改为 FP32 cast-once 环形缓存复用，同时将 MAX_DIM_TILE_SIZE 从 4096 调整为 3072（使 dim=6144 均分为 3072+3072）"
+    evidence: "PR-10507 在 910B2 48 个配置实测：总设备耗时 53,427.6 -> 42,704.5 µs（1.251x），峰值单配置 6,721.4 -> 4,674.3 µs（1.438x），结果 bit-exact"
+    verified_at: "2026-12"
+    source: "https://github.com/HyosungSink/CANN-AscendC-optimization-Cases/blob/main/05-community-causal-conv1d-cast-once-a2/docs/PR-10507.md"
+
+  - id: "KS-MIX-001"
+    title: "MIX_AIC_1_2 异构融合：单次 Launch 合并 AIC QKV DMA 与 AIV GDN gating"
+    kind: "verified"
+    evidence_grade: "L1"
+    soc: ["910B", "910C", "Atlas-A2", "Atlas-A3"]
+    cann_versions: ["9.0.0+"]
+    op_class: ["attention", "gdn", "fusion"]
+    condition: "Gated DeltaNet 等结构存在连续 QKV 搬运与 gating 计算拆分多次 launch 的显著调度与访存开销"
+    strategy: "采用 MIX_AIC_1_2 异构核，在单次 launch 内由 AIC 并行执行 QKV DMA、AIV 执行 GDN gating 计算"
+    evidence: "PR-16895 实测：Eager 提速 2.67x-3.69x（1024 tok 从 364.5 -> 98.8 µs），Graph replay 提速 2.85x-3.22x（1 tok 从 13.12 -> 4.60 µs），Qwen3.6-27B 端到端吞吐 +3.16%、TPOT -3.34%"
+    verified_at: "2026-12"
+    source: "https://github.com/HyosungSink/CANN-AscendC-optimization-Cases/blob/main/07-community-gdn-qkv-gating-fusion-a2-a3/docs/PR-16895.md"
+
+  - id: "KS-SYNC-002"
+    title: "将宽泛 PIPE_ALL 精确收敛为 PIPE_V + HardEvent::V_S/S_V 同步"
+    kind: "verified"
+    evidence_grade: "L1"
+    soc: ["910B2", "Atlas-A2"]
+    cann_versions: ["9.0.1"]
+    op_class: ["matmul", "quant", "sync"]
+    condition: "融合量化算子（如 INT8 GroupedMatmulSwigluQuantWeightNZ）内部存在过宽的全局 PIPE_ALL 屏障阻塞无关流水"
+    strategy: "仅做 +7/-6 行最小改动，将 PIPE_ALL 精确收敛为 PIPE_V 配合 V_S/S_V 事件同步，保持字节级等价"
+    evidence: "PR-15725 在 910B2 CANN 9.0.1 上对 [16384,2048]x[2048,1536] 做平衡配对 A/B 实测：373.094 -> 364.210 µs（-2.36%，6/6 配对全胜，对照组仅 -0.04%），byte-exact"
+    verified_at: "2026-12"
+    source: "https://github.com/HyosungSink/CANN-AscendC-optimization-Cases/blob/main/08-community-gmm-nz-scale-sync-a2/docs/PR-15725.md"
+
+  - id: "KS-DMA-004"
+    title: "小列宽（n < 8）用跨步突发 DMA 替代逐行搬运大幅削减 MTE2/MTE3 占比"
+    kind: "verified"
+    evidence_grade: "L1"
+    soc: ["910B3", "Atlas-A2"]
+    cann_versions: ["9.0.0"]
+    op_class: ["dma", "sinkhorn", "vector"]
+    condition: "矩阵行数较大但列数很小（n < 8），逐行 DataCopy 产生大量碎事务且 MTE2/MTE3 占比极高"
+    strategy: "将逐行搬运合并为带 stride 的批量突发 DMA，同时保持矩阵行向量化处理"
+    evidence: "14-contest-mhc-sinkhorn-a2 在 910B3 CANN 9.0.0 实测：mte2/mte3 降低 54% / 68%，1024x6 从 40.83 -> 33.49 µs（-18.0%），1024x4 从 36.37 -> 33.60 µs（-7.6%；较标量 3,048.97 µs 向量化后 28.4 µs 约 107x）"
+    verified_at: "2026-12"
+    source: "https://github.com/HyosungSink/CANN-AscendC-optimization-Cases/blob/main/14-contest-mhc-sinkhorn-a2/docs/mhc_sinkhorn_optimization.md"
+
+  - id: "KS-CUBE-002"
+    title: "sc_splitk_al1_fullload 小 M 场景：开 A 矩阵 L2 CacheHint、关 B 矩阵 L2、防 baseK 压至 32"
+    kind: "verified"
+    evidence_grade: "L1"
+    soc: ["910B", "Atlas-A2"]
+    cann_versions: ["9.2.0.B020"]
+    op_class: ["matmul", "cube"]
+    condition: "mat_mul_v3 在 sc_splitk_al1_fullload 小 M（M=32/64）路径下，B 矩阵污染 L2 且 baseN=512 挤压 baseK 至 32"
+    strategy: "对复用的 A 矩阵开启 L2 CacheHint、对低复用 B 矩阵关闭 L2，并约束 baseN 防止 baseK 被压缩到 32"
+    evidence: "MR-10720 在 910B CANN 9.2.0.B020 实测：ATK 平均加速 +19%，且无回退用例"
+    verified_at: "2026-12"
+    source: "https://github.com/HyosungSink/CANN-AscendC-optimization-Cases/blob/main/34-matmul/docs/MR-10720.md"
+
+  - id: "KS-SPLITK-001"
+    title: "短 M 长 K（M<128, 64<=N<=256, K>=2048）Split-K 取 K_block=1024 甜点"
+    kind: "verified"
+    evidence_grade: "L1"
+    soc: ["910C", "Atlas-A3"]
+    cann_versions: ["9.0.0"]
+    op_class: ["matmul", "cube", "splitk"]
+    condition: "BatchMatmul 短 M、窄 N、长 K（M<128, 64<=N<=256, K>=2048）导致 Cube 核数利用率不足"
+    strategy: "启用 Split-K 并将 K_block 设为 1024（避免过小的 512 或过大的 2048）"
+    evidence: "12-contest-batchmatmul-maxsum-a3 实测（Atlas-A3, CANN 9.0.0）：OJ case 15 从 33.14 -> 15.75 µs（2.10x）；反例对比 K_block=512 退化（25.7 -> 33.5 µs），K_block=2048 退化（15.75 -> 16.16 µs）"
+    verified_at: "2026-12"
+    source: "https://github.com/HyosungSink/CANN-AscendC-optimization-Cases/blob/main/12-contest-batchmatmul-maxsum-a3/docs/optimal_log.md"
+
+  - id: "KS-QSA-001"
+    title: "48-AIV Split-K FlashDecoding（125KB UB 池 + GQA 复用 + 批量 V_S）配 Cube FIA 分流"
+    kind: "verified"
+    evidence_grade: "L1"
+    soc: ["910C", "Atlas-A3"]
+    cann_versions: ["8.2.RC1"]
+    op_class: ["attention", "decode", "fusion"]
+    condition: "长上下文（64K）稀疏/量化注意力的 Decode 与短/长序列混合分发"
+    strategy: "Decode 使用 48-AIV Split-K（125 KB < 192 KB UB arena，3x GQA 复用，1 次批量 HardEvent::V_S 替代 PIPE_ALL）；S>=128 路由至 Cube FIA"
+    evidence: "Flash-QSA-Ascend 实测（910C, CANN 8.2.RC1）：B=1 64K Decode 达 0.0396 ms；B=16 从 6.409 -> 1.268 ms（5.05x），B=32 从 12.519 -> 2.334 ms（5.36x）；8-NPU 48L 64K Decode 从 131.54 -> 40.02 ms/tok（3.29x）"
+    verified_at: "2026-12"
+    source: "https://github.com/DAGroup-PKU/ResearchBoost-Agent/blob/ascend/Flash-QSA-Ascend/README.md"
+
+  - id: "KS-3DGS-001"
+    title: "5 个融合 Ascend C 核 + 单次 V_S 批量 9 梯度同步 + 消除 AiCPU ArgSort/repeat_interleave"
+    kind: "verified"
+    evidence_grade: "L1"
+    soc: ["910C", "Atlas-A3"]
+    cann_versions: ["8.2.RC1"]
+    op_class: ["fusion", "rasterize", "sync"]
+    condition: "3DGS 光栅化存在 AiCPU 回退（ArgSort/repeat_interleave）、高 HBM 往返与逐梯度 PIPE_ALL 同步"
+    strategy: "编写 5 个融合 Ascend C 核，采用 16x16 UB tile，以 1 次 HardEvent::V_S 批量同步 9 个梯度（移除 8/9 PIPE_ALL）并消除 AiCPU 算子"
+    evidence: "Faster-3DGS-Ascend 实测（910C, CANN 8.2.RC1）：单步 430.15 -> 13.44 ms/iter（32.01x），HBM 1,299.9 -> 183.6 MB（降 7.08x）；完整 1297x840 达 28.10 ms/iter（203.46x）"
+    verified_at: "2026-12"
+    source: "https://github.com/DAGroup-PKU/ResearchBoost-Agent/blob/ascend/Faster-3DGS-Ascend/README.md"
 
   - id: "KS-A5-MTE2-001"
-    title: "Ascend 950 稀疏 KV 读取使用 gather2 + data/scale 同 token 排布 + VLOOP 控 icache"
+    title: "Ascend 950（A5）gather2 + 同址 data/scale + RESCALE_THRES=6 + VLOOP 主尾融合"
     kind: "verified"
-    tier: "S"
     evidence_grade: "L1"
     soc: ["Ascend-950", "Atlas-A5"]
-    cann: "9.2+"
-    cann_tested: ["9.2"]
-    reverify_on_upgrade: "major"
+    cann_versions: ["9.2+"]
+    op_class: ["attention", "mla", "prefill", "decode"]
+    condition: "Ascend 950（DAV_3510, 1C2V）稀疏 MLA 注意力受限于 MTE2 发射带宽、scale 搬运碎片及 I-Cache（32K/16K/8K）约束"
+    strategy: "采用 gather2（burst_count=2）与 token data/scale 同址布局，设置 RESCALE_THRES=6 跳过非必要 rescale，用 VLOOP 与融合 main/drain 循环适配 I-Cache"
+    evidence: "DeepSeek FlashMLA（2026-09-30）实测：Prefill 达 410 TFLOPS（95% 峰值），Decoding 达 360 TFLOPS（83% 峰值）"
     verified_at: "2026-09"
-    op_class: ["attention", "mla", "quantization"]
-    condition: "Ascend 950 稀疏注意力或低比特量化 KV Cache Decoding（MTE2 issue queue=16，Cube I-Cache=32K / Vector=16K / VF=8K）"
-    strategy: "① MTE2 设 burst_count=2（gather2）一次搬 2 个 token（参数由 SIMD VF 计算）；② 将单 token 的量化 data 与 scale 相邻排布，避免每 token 两次 MTE2；③ SIMD VF 用硬件循环 VLOOP 而非 #pragma unroll，并融合 main/drain loop 控制 I-Cache"
-    evidence: "正例：配合 skip-scale 与 1C2V 流水排布，DeepSeek-V4.1 典型工况 Prefill 达 410 TFLOPS（95% 理论上限）、Decoding 达 360 TFLOPS（83% 理论上限）"
     source: "https://github.com/deepseek-ai/FlashMLA/blob/main/docs/20260930-ascend-prefill-deep-dive-zh.md"
-    added_at: "2026-12"
 
   - id: "KS-SCALAR-001"
-    title: "TPipe 严禁作为 Kernel 类成员，改由外层 __global__ 传入 TPipe*"
+    title: "将 TPipe* 从 Kernel 类成员外置以降低 Scalar 开销"
     kind: "verified"
-    tier: "S"
     evidence_grade: "L2"
-    soc: ["910B", "Atlas-A2", "Atlas-A3"]
-    cann: "8.0+ / 9.0+"
-    cann_tested: ["8.x", "9.0+"]
-    reverify_on_upgrade: "minor"
+    soc: ["910B", "910C", "Atlas-A2", "Atlas-A3"]
+    cann_versions: ["all"]
+    op_class: ["generic", "scalar"]
+    condition: "msprof 显示 scalar_time 偏高且 TPipe 作为大对象内嵌于 Kernel 类成员中"
+    strategy: "将 TPipe* 从 Kernel 类成员移至外部或按指针传入，减少类初始化与寻址开销"
+    evidence: "Ascend 官方 agent-skills 量化实测：scalar_time -17%"
     verified_at: "2026-12"
-    op_class: ["vector", "cube", "mix", "scalar"]
-    condition: "msprof op 显示 scalar_ratio 偏高，或 Kernel 类内部直接将 AscendC::TPipe pipe; 声明为成员变量"
-    strategy: "在最外层 __global__ 核入口处定义 TPipe pipe;，仅通过 TPipe* pipeIn 指针参数注入 KernelOp::Init(..., TPipe* pipeIn)（严禁在循环内构造 TPipe）"
-    evidence: "正例：官方实测 scalar_time 降低 17%；机理在于 TPipe 作为类成员触发全局指针别名假设，迫使编译器放弃类内 Scalar 成员的常量折叠与传播优化"
-    source: "Ascend/agent-skills"
-    added_at: "2026-12"
+    source: "https://github.com/Ascend/agent-skills"
 
   - id: "KS-DMA-001"
-    title: "512B GM 突发对齐 + 单次 DataCopy >= 16 KiB 饱和线"
+    title: "GM 512B 对齐与 DataCopy >= 16 KiB 突发带宽拐点"
     kind: "verified"
-    tier: "S"
     evidence_grade: "L2"
-    soc: ["910B", "Atlas-A2", "Atlas-A3"]
-    cann: "8.0+ / 9.0+"
-    cann_tested: ["8.x", "9.0+"]
-    reverify_on_upgrade: "major"
+    soc: ["910B", "910C", "Atlas-A2", "Atlas-A3"]
+    cann_versions: ["all"]
+    op_class: ["dma", "memory"]
+    condition: "访存密集型算子仅做到 32B 基础对齐或单次 DataCopy 突发块过小（< 16 KiB）"
+    strategy: "将关键 GM 读写首址与跨度提升至 512B 对齐，并将单次 DataCopy 块合并到 >= 16 KiB"
+    evidence: "Ascend 官方 agent-skills 量化实测：512B 对齐相比 32B 最高可提升 +30% HBM 带宽；>= 16 KiB 达到带宽饱和拐点"
     verified_at: "2026-12"
-    op_class: ["vector", "memory"]
-    condition: "Memory-Bound 算子（mte2_ratio / mte3_ratio 偏高），存在循环内逐行小包 DataCopy 或核间切分边界仅 32B 对齐"
-    strategy: "核间切分起始地址与行步长尽量按 512B 对齐；合并循环内碎搬为 2D DataCopy 或更大 Tile，保证单次搬运量尽量 >= 16 KiB；尾块非对齐使用 DataCopyPad"
-    evidence: "正例：官方实测 512B 对齐相对 32B 对齐最高挽回 30% HBM 带宽；单次 DataCopy >= 16 KiB 时 UB<->HBM 双向均可逼近峰值带宽"
-    source: "Ascend/agent-skills"
-    added_at: "2026-12"
-
-  - id: "KS-VEC-001"
-    title: "连续 Buffer 归约最优指令组合：1×BlockReduceSum + 1×WholeReduceSum"
-    kind: "verified"
-    tier: "S"
-    evidence_grade: "L2"
-    soc: ["910B", "Atlas-A2", "Atlas-A3"]
-    cann: "8.0+ / 9.0+"
-    cann_tested: ["8.x", "9.0+"]
-    reverify_on_upgrade: "major"
-    verified_at: "2026-12"
-    op_class: ["vector", "reduction"]
-    condition: "需要把 UB 内一段连续向量 Buffer 归约为单个标量（如 Softmax / LayerNorm / RMSNorm 行归约）且 vec_ratio 占主导"
-    strategy: "优先采用 1×BlockReduceSum + 1×WholeReduceSum 两步归约组合，替代多层或重复 WholeReduceSum；同时配合 SetMaskCount 消除非整拍手动头尾控制开销"
-    evidence: "正例：官方实测归约指令组合耗时排序为 1×BlockReduceSum + 1×WholeReduceSum（最快） > 3×BlockReduceSum > 2×WholeReduceSum"
-    source: "Ascend/agent-skills"
-    added_at: "2026-12"
+    source: "https://github.com/Ascend/agent-skills"
 
   - id: "KS-CUBE-001"
-    title: "Matmul enAtomic=1 输出随路原子累加及 BT/FP Buffer + FixPipe 直融"
+    title: "Matmul 在 64x256x256 等场景开启 enAtomic=1 降低 Cycle"
     kind: "verified"
-    tier: "S"
     evidence_grade: "L2"
-    soc: ["910B", "Atlas-A2", "Atlas-A3"]
-    cann: "8.0+ / 9.0+"
-    cann_tested: ["8.x", "9.0+"]
-    reverify_on_upgrade: "major"
+    soc: ["910B", "910C", "Atlas-A2", "Atlas-A3"]
+    cann_versions: ["all"]
+    op_class: ["matmul", "cube"]
+    condition: "存在 C 矩阵累加写回开销的特定小 M Matmul shape（如 64x256x256）"
+    strategy: "启用 Matmul 累加写回 enAtomic=1，避免额外初始化或二次读改写"
+    evidence: "Ascend 官方 agent-skills 量化实测：64x256x256 下 cycle -12.4%"
     verified_at: "2026-12"
-    op_class: ["cube", "mix", "fusion"]
-    condition: "分离架构 Atlas A2/A3 上的 Matmul / C = A*B + D 累加、Bias 融合或量化随路写出场景"
-    strategy: "输出需与 GM 原矩阵相加时启用 enAtomic=1（mm.IterateAll(gm_d, 1) 或 mm.GetTensorC(gm_d, 1)）；Bias 经 BT Buffer（C2）直喂 Mmad；量化/Cast/ReLU 经 FP Buffer（C2PIPE2GM）+ FixPipe 随路融合"
-    evidence: "正例：官方实测 64×256×256 矩阵乘启用 enAtomic=1 后执行 cycle 降低 12.4%，并消除一次 GM->UB->GM 读改写放大"
-    source: "Ascend/agent-skills"
-    added_at: "2026-12"
+    source: "https://github.com/Ascend/agent-skills"
 
-  - id: "KS-DMA-002"
-    title: "TQueBind 绑定 VECIN/VECOUT 实现 UB 原地复用"
-    kind: "verified"
-    tier: "A"
-    evidence_grade: "L3"
-    soc: ["910B", "Atlas-A2", "Atlas-A3"]
-    cann: "8.0+ / 9.0+"
-    cann_tested: ["8.x", "9.0+"]
-    reverify_on_upgrade: "major"
+  - id: "KS-MYTH-001"
+    title: "反例证伪：“Matmul 直写 UB 省掉 GM 往返必更快”"
+    kind: "anti_pattern"
+    evidence_grade: "L1"
+    soc: ["910C", "Atlas-A3"]
+    cann_versions: ["9.0.0"]
+    op_class: ["matmul", "cube", "memory"]
+    condition: "企图用 Matmul -> UB 直写代替 GM C scratch 缓冲以省掉往返搬运"
+    strategy: "禁止盲目采用直写 UB；改用双缓冲 GM C scratch + 异步 IterateAll"
+    evidence: "12-contest-batchmatmul-maxsum-a3 实测：64x4096x128 直写 UB 从 82.8 -> 112.9 µs（慢 +36%），未对齐 N-tail 甚至退化至 ms 级；改用双缓冲 GM C scratch + 异步 IterateAll 后提速（47.8 -> 38.1 µs，85.7 -> 66.8 µs）"
     verified_at: "2026-12"
-    op_class: ["vector", "memory"]
-    condition: "纯搬运、Transpose 变体或原地可覆盖的逐元素算子，且输入输出 Queue 均在 UB 导致空间紧张"
-    strategy: "使用 TQueBind<QuePosition::VECIN, QuePosition::VECOUT, BUFFER_NUM> 绑定输入输出队列，直接复用同一块 UB 空间完成计算与写出"
-    evidence: "正例：直接省出一半队列 UB 空间以放大单次 DMA Tile（更容易跨过 16 KiB 饱和线），同时消除多余的 LocalTensor->LocalTensor 搬移"
-    source: "Ascend/agent-skills"
-    added_at: "2026-12"
+    source: "https://github.com/HyosungSink/CANN-AscendC-optimization-Cases/blob/main/12-contest-batchmatmul-maxsum-a3/docs/optimal_log.md"
 
-  - id: "KS-DMA-003"
-    title: "全覆写输出算子移除多余 InitOutput / 全局 aclrtMemset"
-    kind: "verified"
-    tier: "A"
-    evidence_grade: "L3"
-    soc: ["910B", "Atlas-A2", "Atlas-A3"]
-    cann: "8.0+ / 9.0+"
-    cann_tested: ["8.x", "9.0+"]
-    reverify_on_upgrade: "major"
+  - id: "KS-MYTH-002"
+    title: "反例证伪：“删掉 PipeBarrier<PIPE_V> 能消除小 Batch Scalar 开销”"
+    kind: "anti_pattern"
+    evidence_grade: "L1"
+    soc: ["910B3", "Atlas-A2"]
+    cann_versions: ["9.0.0"]
+    op_class: ["sync", "vector", "scalar"]
+    condition: "小 Batch 算子观测到 Task - aiv 约 2.8-3.4 µs 时，企图靠狂删 PIPE_V 屏障压低延迟"
+    strategy: "禁止无收益删除同步屏障引入正确性风险；应将主矛盾转回启动底噪或算子融合"
+    evidence: "14-contest-mhc-sinkhorn-a2 实测（910B3, CANN 9.0.0）：删光每 pass 全部 62 个 PipeBarrier<PIPE_V> 仅省 0.14 µs/pass（2.26 ns/barrier），Scalar 收益为 0；Task - aiv（2.8-3.4 µs）属于硬件/调度启动底噪"
     verified_at: "2026-12"
-    op_class: ["all"]
-    condition: "静态确认输出张量与 Workspace 的每个元素都会被 Kernel 完整覆写（不依赖预先清零做 AtomicAdd 初值）"
-    strategy: "删除多余的 Host 侧 aclrtMemset 与 Kernel/算子框架默认的 InitOutput 全局清零步骤"
-    evidence: "正例：对 Memory-Bound 大输出算子直接省去 1 次完整 HBM 写流量与额外启动开销"
-    source: "Ascend/agent-skills"
-    added_at: "2026-12"
+    source: "https://github.com/HyosungSink/CANN-AscendC-optimization-Cases/blob/main/14-contest-mhc-sinkhorn-a2/docs/mhc_sinkhorn_optimization.md"
 
-  - id: "KS-VEC-003"
-    title: "UB Bank / Bank Group 冲突超过 5% 时插入 +32B Padding"
-    kind: "verified"
-    tier: "A"
-    evidence_grade: "L3"
-    soc: ["910B", "Atlas-A2", "Atlas-A3"]
-    cann: "8.0+ / 9.0+"
-    cann_tested: ["8.x", "9.0+"]
-    reverify_on_upgrade: "major"
+  - id: "KS-MYTH-003"
+    title: "反例证伪：微秒级小 Case 的核内微调突破不了 87%-91% 循环外开销与 5%-8% OJ 噪声"
+    kind: "anti_pattern"
+    evidence_grade: "L1"
+    soc: ["910B3", "Atlas-A2"]
+    cann_versions: ["9.0.0"]
+    op_class: ["launch", "micro", "vector"]
+    condition: "单算子延迟落入 2-5 µs 极小区间且 OJ 单次评测仅依据总耗时打分"
+    strategy: "禁止在任务循环内追逐亚微秒波动或把 ±0.32 分误判为优化收益；自定义核也须校验大 token 区间是否反退化"
+    evidence: "13-contest-mhc-expand-a2 实测：c1（2.24 µs）/ c5（2.57 µs）的实际 task-loop 工作量 W 仅 0.55 µs，87%-91%（4.16-4.36 µs）在 task loop 之外；同二进制 OJ 波动达 5%-8%（±0.32 分）；且 PR-17775 自定义 mhc_expand 在 <=1024 token 胜出但在 eager 3500 token 下退化"
     verified_at: "2026-12"
-    op_class: ["vector", "reduction"]
-    condition: "msprof op ResourceConflictRatio.csv 中 vec_bank_cflt_ratio 或 vec_bankgroup_cflt_ratio > 0.05（> 0.15 为严重）"
-    strategy: "检查跨行访存/转置/归约的 LocalTensor 行步长是否落入 512B（16×32B）冲突周期；在行尾插入 +32B Padding 或错开双操作数 UB 起始偏移"
-    evidence: "正例：打破同周期 Bank 撞车后可降低 Vector 流水线停顿，需配合实测确认新增 Padding 不引发 UB 溢出"
-    source: "Ascend/agent-skills"
-    added_at: "2026-12"
+    source: "https://github.com/HyosungSink/CANN-AscendC-optimization-Cases/blob/main/13-contest-mhc-expand-a2/docs/mhc_expand_optimization.md"
 
-  - id: "KS-L2-001"
-    title: "数据量超 192 MB 时按 L2 分 Pass 切分并跨 Pass 轮换尾块核分配"
-    kind: "verified"
-    tier: "A"
-    evidence_grade: "L3"
-    soc: ["910B", "Atlas-A2", "Atlas-A3"]
-    cann: "8.0+ / 9.0+"
-    cann_tested: ["8.x", "9.0+"]
-    reverify_on_upgrade: "major"
+  - id: "KS-MYTH-004"
+    title: "反例证伪：“Eager 模式提速 = Graph 模式必提速”"
+    kind: "anti_pattern"
+    evidence_grade: "L1"
+    soc: ["910B", "910B2", "Atlas-A2"]
+    cann_versions: ["9.0.0+"]
+    op_class: ["moe", "comm", "graph"]
+    condition: "仅在 Eager 模式下测得融合/通信算子显著提速便直接上线 Graph 模式部署"
+    strategy: "必须对目标运行模式（Eager / Graph）与端到端精度指标（NLL/PPL）分别实测验收"
+    evidence: "PR-13426（dispatch_ffn_combine W8A8 MoE，DeepSeek TP8/EP8）实测：Eager 端到端吞吐 +3.77% 到 +15.91%（MoE 算子延迟降 52%-55%），但在 Graph 模式下反而退化 -0.01% 到 -3.71%，且伴随 GSM8K NLL +0.02856 / PPL +2.90%"
     verified_at: "2026-12"
-    op_class: ["cube", "vector", "memory"]
-    condition: "输入总量 + 输出总量 > 目标芯片 L2Cache 容量（Atlas A2/A3 约 192 MB），或核间尾块不均度 Imbalance Ratio > 10%"
-    strategy: "外层按 L2Cache 大小切分多 Pass，让所有核协同消费同一片 L2 驻留数据；多 Pass 尾块采用轮换分配避免固定少数核每轮多算"
-    evidence: "正例：减少多核互相淘汰造成的 HBM 回落（L2 ~7 TB/s vs HBM ~1.6 TB/s），拉平全局核间耗时长尾"
-    source: "Ascend/agent-skills"
-    added_at: "2026-12"
+    source: "https://github.com/HyosungSink/CANN-AscendC-optimization-Cases/blob/main/11-community-w8a8-fused-moe-a2-pr-13426/docs/PR-13426.md"
+
+  - id: "KS-MYTH-005"
+    title: "反例证伪：无条件跨核 N-Split 或盲目缩小 tileM 导致严重退化"
+    kind: "anti_pattern"
+    evidence_grade: "L1"
+    soc: ["910C", "Atlas-A3"]
+    cann_versions: ["9.0.0"]
+    op_class: ["matmul", "cube", "tiling"]
+    condition: "在 M 足够大（如 M=512）时无条件启用跨核 N-Split，或把 64<=M<128 / 512x512 的 tileM 强行压到 32/64"
+    strategy: "分 Shape 桶严格设限并逐桶 A/B 验证，禁止用单一激进 split/tile 覆盖全区间"
+    evidence: "12-contest-batchmatmul-maxsum-a3 实测：M=512,N=2048,K=128 启用 N-Split 从 83.2 -> 190.3 µs（+129%）；64<=M<128 用 tileM=32 使 OJ case 15 从 ~34 -> 76.79 µs；512x512x256 用 tileM=64 从 37.5 -> 49.7 µs"
+    verified_at: "2026-12"
+    source: "https://github.com/HyosungSink/CANN-AscendC-optimization-Cases/blob/main/12-contest-batchmatmul-maxsum-a3/docs/optimal_log.md"
+
+  - id: "KS-A5-1C1V-001"
+    title: "反例证伪：Ascend 950（A5）采用 1C1V 绑定会撞上三重带宽/发射墙"
+    kind: "anti_pattern"
+    evidence_grade: "L1"
+    soc: ["Ascend-950", "Atlas-A5"]
+    cann_versions: ["9.2+"]
+    op_class: ["attention", "mla", "cube"]
+    condition: "在 Ascend 950（DAV_3510）上仅用 1 个 AIV 配 1 个 AIC（1C1V）跑高密度稀疏注意力"
+    strategy: "放弃 1C1V，改用 1C2V 协同并行分担访存与反量化"
+    evidence: "DeepSeek FlashMLA（2026-09-30）实测：1C1V 同时撞上 MTE2 issue queue=16、Dequant 算力瓶颈与 FixPipe 128 B/cyc 带宽墙（要求 B_TOPK > 73.14 才能喂饱）"
+    verified_at: "2026-09"
+    source: "https://github.com/deepseek-ai/FlashMLA/blob/main/docs/20260930-ascend-prefill-deep-dive-zh.md"
+
+  - id: "KS-A5-BIU-001"
+    title: "反例证伪：Ascend 950 稀疏 GM->L1 期望 BIU 自动合并会撞 L2 带宽墙"
+    kind: "anti_pattern"
+    evidence_grade: "L1"
+    soc: ["Ascend-950", "Atlas-A5"]
+    cann_versions: ["9.2+"]
+    op_class: ["dma", "attention", "mla"]
+    condition: "源端或目的端不连续时将稀疏 token 直接 GM -> L1 搬运"
+    strategy: "仅在 src 与 dst 同时连续时依赖 BIU 合并；稀疏场景改用 gather2（burst_count=2）与同址布局"
+    evidence: "DeepSeek FlashMLA（2026-09-30）实测：BIU 仅当 src+dst 双连续时合并请求；稀疏 GM->L1 直接撞上 5 TB/s L2 总带宽墙"
+    verified_at: "2026-09"
+    source: "https://github.com/deepseek-ai/FlashMLA/blob/main/docs/20260930-ascend-prefill-deep-dive-zh.md"
+
+  - id: "KS-A5-ACCUM-001"
+    title: "反例证伪：Ascend 950 通过单位阵 Matmul 在 L0C 内做 rescale 往返代价过高"
+    kind: "anti_pattern"
+    evidence_grade: "L1"
+    soc: ["Ascend-950", "Atlas-A5"]
+    cann_versions: ["9.2+"]
+    op_class: ["attention", "mla", "cube"]
+    condition: "为避开 FixPipe/UB 搬运而在 L0C 用单位阵乘法实现 online softmax rescale"
+    strategy: "禁止无谓的单位阵 Matmul rescale；使用阈值跳过（RESCALE_THRES=6）降低 rescale 触发频次"
+    evidence: "DeepSeek FlashMLA（2026-09-30）实测：单位阵 Matmul 做 L0C rescale 往返固定耗费 8,192 cycles（无 HF32 时按 256 FMA/cyc 计算）"
+    verified_at: "2026-09"
+    source: "https://github.com/deepseek-ai/FlashMLA/blob/main/docs/20260930-ascend-prefill-deep-dive-zh.md"
+
+  - id: "KS-PROF-001"
+    title: "反例警示：msprof 同 OP Type 混淆与 WAIT_ANCHOR_FALSE_HOTSPOT 假热点"
+    kind: "anti_pattern"
+    evidence_grade: "L2"
+    soc: ["generic"]
+    cann_versions: ["all"]
+    op_class: ["profiling"]
+    condition: "多同名 OP Type 并存或短算子（< 100 µs）出现 wait_ratio > 0.95"
+    strategy: "结合 Task 级时间线与输入 shape/序号交叉定位，勿将 < 100 µs 且 wait_ratio > 0.95 的等待锚点直接判定为真实计算瓶颈"
+    evidence: "Ascend 官方 agent-skills 实测规则：存在同名 OP Type 匹配冲突及 WAIT_ANCHOR_FALSE_HOTSPOT（< 100 µs & wait_ratio > 0.95）假热点误判"
+    verified_at: "2026-12"
+    source: "https://github.com/Ascend/agent-skills"

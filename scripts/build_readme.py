@@ -1,655 +1,474 @@
 #!/usr/bin/env python3
-"""Build and validate README.md from structured YAML files in data/.
-
-Zero third-party dependencies required (uses PyYAML when installed, and falls
-back to a strict stdlib parser for single-line double-quoted values and inline
-bracket lists).
-"""
-
-from __future__ import annotations
-
+# -*- coding: utf-8 -*-
+'''Validate pure-empirical V7 datasets and generate/check README.md (zero third-party deps).'''
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
-from typing import Any
 
-DATA_ORDER = [
-    "docs_and_tools.yaml",
-    "core_ops_and_dsl.yaml",
-    "papers.yaml",
-    "deep_dives.yaml",
-]
-VERIFIED_REDLINES_FILE = "verified_redlines.yaml"
-EMPIRICAL_SKILLS_FILE = "empirical_skills.yaml"
-HARDWARE_BASELINES_FILE = "hardware_baselines.yaml"
-TUNING_TRACES_FILE = "tuning_traces.yaml"
+ROOT = Path(__file__).resolve().parent.parent
+DATA_DIR = ROOT / "data"
+KNOWLEDGE_DIR = ROOT / "knowledge"
+README_PATH = ROOT / "README.md"
 
-KNOWLEDGE_DOCS = [
-    ("hardware_specs.md", "AIC/AIV 1:2 分离架构、910B 片上存储预算（192 KiB UB）、Ascend 950 / A5 架构差异与代际硬隔离矩阵"),
-    ("msopprof_diagnosis.md", "`msprobe` / `mssanitizer` / `msprof op` / `msprof-analyze` 工具速查、流水线单元、症状诊断矩阵与 Roofline 指标"),
-    ("ascendc_pitfalls.md", "32B/512B 对齐、双缓冲 UB 减半、ND/NZ 布局、`TQue`/同步死锁、FP32 累加与 CUDA→昇腾移植陷阱"),
-    ("gemm_and_layout.md", "Cube 流水线分块、`FRACTAL_NZ` 布局、FixPipe 融合、L2 Swizzle 与 Grouped/MoE GEMM 模式"),
-    ("attention_mla_fusion.md", "AIC/AIV 非对称流水、Online Softmax 与 skip-scale、1C2V vs 1C1V 权衡、MLA/DSA 稀疏访存与融合"),
-    ("moe_comm_and_quant.md", "MoE EP 通算重叠（A2/A3 `MC2` vs A5 `HCOMM`/`UBMEM`/`URMA`）与低比特量化（`W4A16`/`FP8`/`HiF8`/`MXFP4`）"),
-    ("meta_skills.md", "实战调优元规则（Meta-Skills MS-01~MS-07）：.o < 32 KiB 门禁、连续 2 轮无增益切架构、每 3 版减法消融与版本绑定禁忌晋升"),
-]
+ALLOWED_DATA_FILES = {
+    "verified_redlines.yaml",
+    "empirical_skills.yaml",
+    "tuning_traces.yaml",
+    "hardware_baselines.yaml",
+}
+ALLOWED_KNOWLEDGE_FILES = {
+    "meta_skills.md",
+}
 
-REQUIRED_FIELDS = ("title", "url", "tier", "type", "topics", "soc", "tldr", "added_at")
-ALLOWED_TIERS = {"S", "A"}
-ALLOWED_TYPES = {"doc", "tool", "repo", "paper", "ppt", "video", "blog"}
-REQUIRED_SKILL_FIELDS = (
-    "id",
-    "title",
-    "kind",
-    "tier",
-    "evidence_grade",
-    "soc",
-    "cann",
-    "cann_tested",
-    "reverify_on_upgrade",
-    "verified_at",
-    "op_class",
-    "condition",
-    "strategy",
-    "evidence",
-    "source",
-    "added_at",
-)
-REQUIRED_HARDWARE_FIELDS = (
-    "sku",
-    "soc",
-    "arch",
-    "aic_cores",
-    "aiv_cores",
-    "ub_kb_physical",
-    "l1_kb",
-    "icache_kb",
-    "hbm_bw_gbs_ref",
-    "cube_fp16_tflops_ref",
-    "vec_fp16_tflops_ref",
-    "launch_empty_us_ref",
-    "dma_align_best",
-    "verified_at",
-    "source",
-)
-REQUIRED_TRACE_FIELDS = (
-    "id",
-    "title",
-    "soc",
-    "cann",
-    "operator",
-    "final_result",
-    "steps",
-    "key_lesson",
-    "verified_at",
-    "source",
-)
-ALLOWED_SKILL_KINDS = {"verified", "anti_pattern"}
-REQUIRED_REDLINE_FIELDS = (
-    "id",
-    "title",
-    "redline_class",
-    "permanence",
-    "soc",
-    "cann",
-    "trigger_condition",
-    "prohibited_action",
-    "safe_alternative",
-    "evidence",
-    "detection_cmd",
-    "verified_at",
-    "source",
-)
-ALLOWED_REDLINE_CLASSES = {"compiler_bug_wa", "precision_wa", "deadlock_hang", "illegal_access_oom", "isa_incompatible"}
+ALLOWED_REDLINE_CLASSES = {"compiler_bug_wa", "precision_wa", "illegal_access_oom", "hang_sync"}
 ALLOWED_PERMANENCE = {"version_bug", "hw_isa_law"}
-REDLINE_CLASS_ORDER = {"compiler_bug_wa": 0, "isa_incompatible": 1, "deadlock_hang": 2, "illegal_access_oom": 3, "precision_wa": 4}
-ALLOWED_EVIDENCE_GRADES = {"L1", "L2", "L3"}
-ALLOWED_REVERIFY = {"minor", "major"}
-GRADE_ORDER = {"L1": 0, "L2": 1, "L3": 2}
-TIER_ORDER = {"S": 0, "A": 1}
-KIND_ORDER = {"anti_pattern": 0, "verified": 1}
+ALLOWED_SKILL_KINDS = {"verified", "anti_pattern"}
+ALLOWED_EVIDENCE_GRADES = {"L1", "L2"}
+VERIFIED_AT_RE = re.compile(r"^\d{4}-\d{2}$")
 
 
-def _strip_inline_comment(text: str) -> str:
-    in_quotes = False
+def _split_inline_list(raw: str) -> list:
+    inner = raw.strip()[1:-1].strip()
+    if not inner:
+        return []
+    out = []
+    cur = []
+    in_quote = None
     escaped = False
-    for idx, ch in enumerate(text):
+    for ch in inner:
         if escaped:
+            cur.append(ch)
             escaped = False
             continue
-        if ch == "\\" and in_quotes:
+        if ch == "\\" and in_quote == '"':
+            cur.append(ch)
             escaped = True
             continue
-        if ch == '"':
-            in_quotes = not in_quotes
-        elif ch == "#" and not in_quotes:
-            return text[:idx].rstrip()
-    return text.rstrip()
-
-
-def _parse_scalar(raw: str) -> Any:
-    val = raw.strip()
-    if val == "[]":
-        return []
-    if val.startswith("[") and val.endswith("]"):
-        return json.loads(val)
-    if val.startswith('"') and val.endswith('"'):
-        return json.loads(val)
-    if val.startswith("'") and val.endswith("'"):
-        return val[1:-1]
-    return val
-
-
-def parse_yaml_stdlib(content: str, filename: str) -> dict[str, Any]:
-    doc: dict[str, Any] = {"items": []}
-    current_item: dict[str, Any] | None = None
-    in_items = False
-
-    for lineno, raw_line in enumerate(content.splitlines(), start=1):
-        cleaned = _strip_inline_comment(raw_line)
-        if not cleaned.strip():
+        if in_quote:
+            cur.append(ch)
+            if ch == in_quote:
+                in_quote = None
             continue
+        if ch in ('"', "'"):
+            in_quote = ch
+            cur.append(ch)
+            continue
+        if ch == ",":
+            out.append(_parse_scalar("".join(cur).strip()))
+            cur = []
+            continue
+        cur.append(ch)
+    tail = "".join(cur).strip()
+    if tail:
+        out.append(_parse_scalar(tail))
+    return out
 
-        stripped = cleaned.lstrip()
-        indent = len(cleaned) - len(stripped)
+
+def _parse_scalar(val: str):
+    v = val.strip()
+    if not v:
+        return ""
+    if v.startswith("[") and v.endswith("]"):
+        return _split_inline_list(v)
+    if v.startswith('"') and v.endswith('"') and len(v) >= 2:
+        return json.loads(v)
+    if v.startswith("'") and v.endswith("'") and len(v) >= 2:
+        return v[1:-1].replace("''", "'")
+    return v
+
+
+def parse_yaml_stdlib(text: str) -> dict:
+    '''Strict subset YAML parser matching PyYAML output for repository schema.'''
+    doc = {"items": []}
+    current_item = None
+    current_list_key = None
+
+    for lineno, raw_line in enumerate(text.splitlines(), 1):
+        stripped = raw_line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        indent = len(raw_line) - len(raw_line.lstrip(" "))
 
         if indent == 0:
-            if not stripped.startswith("items:"):
-                in_items = False
-                key, sep, rest = stripped.partition(":")
-                if not sep:
-                    raise ValueError(f"{filename}:{lineno}: invalid top-level line: {raw_line!r}")
-                doc[key.strip()] = _parse_scalar(rest)
-            else:
-                in_items = True
-                _, _, rest = stripped.partition(":")
-                rest = rest.strip()
-                if rest == "[]":
-                    doc["items"] = []
-                elif rest:
-                    raise ValueError(f"{filename}:{lineno}: unsupported items header: {raw_line!r}")
+            current_list_key = None
+            if stripped == "items:":
+                doc["items"] = []
+                continue
+            if ":" not in stripped:
+                raise ValueError(f"YAML line {lineno}: expected key: value, got {raw_line!r}")
+            k, v = stripped.split(":", 1)
+            doc[k.strip()] = _parse_scalar(v)
             continue
 
-        if not in_items:
-            raise ValueError(f"{filename}:{lineno}: unexpected indentation outside items: {raw_line!r}")
-
-        if stripped.startswith("- "):
-            current_item = {}
+        if indent == 2 and stripped.startswith("- "):
+            current_list_key = None
+            rest = stripped[2:].strip()
+            if ":" not in rest:
+                raise ValueError(f"YAML line {lineno}: expected '- key: val', got {raw_line!r}")
+            k, v = rest.split(":", 1)
+            current_item = {k.strip(): _parse_scalar(v)}
             doc["items"].append(current_item)
-            stripped = stripped[2:].strip()
-            if not stripped:
-                continue
-        elif current_item is None:
-            raise ValueError(f"{filename}:{lineno}: item field before list item: {raw_line!r}")
+            continue
 
-        key, sep, rest = stripped.partition(":")
-        if not sep:
-            raise ValueError(f"{filename}:{lineno}: expected key: value, got {raw_line!r}")
-        current_item[key.strip()] = _parse_scalar(rest)
+        if indent == 4 and current_item is not None:
+            if stripped.startswith("- "):
+                raise ValueError(f"YAML line {lineno}: unexpected list entry without parent key")
+            if ":" not in stripped:
+                raise ValueError(f"YAML line {lineno}: expected key: value, got {raw_line!r}")
+            k, v = stripped.split(":", 1)
+            key = k.strip()
+            val_raw = v.strip()
+            if val_raw == "":
+                current_item[key] = []
+                current_list_key = key
+            else:
+                current_item[key] = _parse_scalar(val_raw)
+                current_list_key = None
+            continue
+
+        if indent == 6 and current_item is not None and current_list_key is not None:
+            if not stripped.startswith("- "):
+                raise ValueError(f"YAML line {lineno}: expected nested list item '- ...'")
+            current_item[current_list_key].append(_parse_scalar(stripped[2:].strip()))
+            continue
+
+        raise ValueError(f"YAML line {lineno}: unsupported indentation/syntax: {raw_line!r}")
 
     return doc
 
 
-def load_yaml_text(content: str, filename: str) -> dict[str, Any]:
-    try:
-        import yaml  # type: ignore
-
-        data = yaml.safe_load(content)
-        if not isinstance(data, dict):
-            raise ValueError(f"{filename}: root YAML node must be a mapping")
-        return data
-    except ModuleNotFoundError:
-        return parse_yaml_stdlib(content, filename)
+def load_yaml(path: Path) -> dict:
+    return parse_yaml_stdlib(path.read_text(encoding="utf-8"))
 
 
-def validate_doc(doc: dict[str, Any], filename: str) -> None:
-    if not isinstance(doc.get("section"), str) or not doc["section"].strip():
-        raise ValueError(f"{filename}: missing non-empty 'section'")
-    if not isinstance(doc.get("description"), str):
-        raise ValueError(f"{filename}: missing 'description'")
-    items = doc.get("items")
-    if not isinstance(items, list):
-        raise ValueError(f"{filename}: 'items' must be a list")
-
-    for idx, item in enumerate(items, start=1):
-        if not isinstance(item, dict):
-            raise ValueError(f"{filename}: item #{idx} must be a mapping")
-        for field in REQUIRED_FIELDS:
-            if field not in item:
-                raise ValueError(f"{filename}: item #{idx} missing required field '{field}'")
-        if item["tier"] not in ALLOWED_TIERS:
-            raise ValueError(f"{filename}: item #{idx} has invalid tier {item['tier']!r}")
-        if item["type"] not in ALLOWED_TYPES:
-            raise ValueError(f"{filename}: item #{idx} has invalid type {item['type']!r}")
-        url = item["url"]
-        if not isinstance(url, str) or not (url.startswith("https://") or url.startswith("http://")):
-            raise ValueError(f"{filename}: item #{idx} has invalid url {url!r}")
-        for list_field in ("topics", "soc"):
-            if not isinstance(item[list_field], list) or not item[list_field]:
-                raise ValueError(f"{filename}: item #{idx} '{list_field}' must be a non-empty list")
+def _require_non_empty_str(obj: dict, field: str, ctx: str, errors: list):
+    val = obj.get(field)
+    if not isinstance(val, str) or not val.strip():
+        errors.append(f"{ctx}: missing/empty string field '{field}'")
 
 
-def validate_empirical_skills(doc: dict[str, Any], filename: str) -> None:
-    if not isinstance(doc.get("section"), str) or not doc["section"].strip():
-        raise ValueError(f"{filename}: missing non-empty 'section'")
-    if not isinstance(doc.get("description"), str):
-        raise ValueError(f"{filename}: missing 'description'")
-    items = doc.get("items")
-    if not isinstance(items, list):
-        raise ValueError(f"{filename}: 'items' must be a list")
-
-    seen_ids: set[str] = set()
-    for idx, item in enumerate(items, start=1):
-        if not isinstance(item, dict):
-            raise ValueError(f"{filename}: item #{idx} must be a mapping")
-        for field in REQUIRED_SKILL_FIELDS:
-            if field not in item:
-                raise ValueError(f"{filename}: item #{idx} missing required field '{field}'")
-        skill_id = str(item["id"]).strip()
-        if not skill_id:
-            raise ValueError(f"{filename}: item #{idx} has empty 'id'")
-        if skill_id in seen_ids:
-            raise ValueError(f"{filename}: duplicate empirical skill id {skill_id!r}")
-        seen_ids.add(skill_id)
-        if item["kind"] not in ALLOWED_SKILL_KINDS:
-            raise ValueError(f"{filename}: item #{idx} has invalid kind {item['kind']!r}")
-        if item["tier"] not in ALLOWED_TIERS:
-            raise ValueError(f"{filename}: item #{idx} has invalid tier {item['tier']!r}")
-        if item["evidence_grade"] not in ALLOWED_EVIDENCE_GRADES:
-            raise ValueError(f"{filename}: item #{idx} has invalid evidence_grade {item['evidence_grade']!r}")
-        if item["reverify_on_upgrade"] not in ALLOWED_REVERIFY:
-            raise ValueError(f"{filename}: item #{idx} has invalid reverify_on_upgrade {item['reverify_on_upgrade']!r}")
-        for list_field in ("soc", "op_class", "cann_tested"):
-            if not isinstance(item[list_field], list) or not item[list_field]:
-                raise ValueError(f"{filename}: item #{idx} '{list_field}' must be a non-empty list")
-        for str_field in ("title", "cann", "verified_at", "condition", "strategy", "evidence", "source", "added_at"):
-            if not isinstance(item[str_field], str) or not item[str_field].strip():
-                raise ValueError(f"{filename}: item #{idx} '{str_field}' must be a non-empty string")
+def _require_non_empty_list(obj: dict, field: str, ctx: str, errors: list):
+    val = obj.get(field)
+    if not isinstance(val, list) or not val or not all(isinstance(x, str) and x.strip() for x in val):
+        errors.append(f"{ctx}: missing/empty string-list field '{field}'")
 
 
-def validate_verified_redlines(doc: dict[str, Any], filename: str) -> None:
-    if not isinstance(doc.get("section"), str) or not doc["section"].strip():
-        raise ValueError(f"{filename}: missing non-empty 'section'")
-    items = doc.get("items")
-    if not isinstance(items, list) or not items:
-        raise ValueError(f"{filename}: 'items' must be a non-empty list")
-    seen_ids: set[str] = set()
-    for idx, item in enumerate(items, start=1):
-        for field in REQUIRED_REDLINE_FIELDS:
-            if field not in item:
-                raise ValueError(f"{filename}: item #{idx} missing required field '{field}'")
-        rid = str(item["id"]).strip()
-        if not rid or rid in seen_ids:
-            raise ValueError(f"{filename}: invalid or duplicate redline id {rid!r}")
-        seen_ids.add(rid)
-        if item["redline_class"] not in ALLOWED_REDLINE_CLASSES:
-            raise ValueError(f"{filename}: item #{idx} has invalid redline_class {item['redline_class']!r}")
-        if item["permanence"] not in ALLOWED_PERMANENCE:
-            raise ValueError(f"{filename}: item #{idx} has invalid permanence {item['permanence']!r}")
-        if item["permanence"] == "version_bug":
-            cann_val = str(item["cann"]).strip().lower()
-            if "+" in cann_val or cann_val == "generic":
-                raise ValueError(f"{filename}: version_bug {rid} must pin an exact CANN version, got {item['cann']!r}")
-        if not isinstance(item["soc"], list) or not item["soc"]:
-            raise ValueError(f"{filename}: item #{idx} 'soc' must be a non-empty list")
+def validate_all(root: Path = ROOT) -> tuple[dict, list[str]]:
+    errors: list[str] = []
+    data_dir = root / "data"
+    knowledge_dir = root / "knowledge"
+
+    if not data_dir.is_dir():
+        return {}, [f"Missing directory: {data_dir}"]
+    if not knowledge_dir.is_dir():
+        return {}, [f"Missing directory: {knowledge_dir}"]
+
+    actual_data = {p.name for p in data_dir.iterdir() if p.is_file()}
+    extra_data = sorted(actual_data - ALLOWED_DATA_FILES)
+    missing_data = sorted(ALLOWED_DATA_FILES - actual_data)
+    if extra_data:
+        errors.append(f"Forbidden non-empirical files in data/: {extra_data}")
+    if missing_data:
+        errors.append(f"Missing required files in data/: {missing_data}")
+
+    actual_knowledge = {p.name for p in knowledge_dir.iterdir() if p.is_file()}
+    extra_knowledge = sorted(actual_knowledge - ALLOWED_KNOWLEDGE_FILES)
+    missing_knowledge = sorted(ALLOWED_KNOWLEDGE_FILES - actual_knowledge)
+    if extra_knowledge:
+        errors.append(f"Forbidden generic files in knowledge/: {extra_knowledge}")
+    if missing_knowledge:
+        errors.append(f"Missing required files in knowledge/: {missing_knowledge}")
+
+    datasets = {}
+    for fname in sorted(ALLOWED_DATA_FILES):
+        p = data_dir / fname
+        if p.is_file():
+            try:
+                datasets[fname] = load_yaml(p)
+            except Exception as exc:
+                errors.append(f"{fname}: YAML parse failed: {exc}")
+
+    # 1. verified_redlines.yaml
+    rl = datasets.get("verified_redlines.yaml", {}).get("items", [])
+    seen_rl = set()
+    for i, item in enumerate(rl):
+        ctx = f"verified_redlines[{i}] ({item.get('id', '?')})"
+        rid = item.get("id", "")
+        if not rid or rid in seen_rl:
+            errors.append(f"{ctx}: missing or duplicate id")
+        seen_rl.add(rid)
+        for f in ("title", "symptom", "trigger_condition", "forbidden_action", "safe_alternative", "repro_evidence", "verified_at", "source"):
+            _require_non_empty_str(item, f, ctx, errors)
+        if not VERIFIED_AT_RE.match(str(item.get("verified_at", ""))):
+            errors.append(f"{ctx}: verified_at must be YYYY-MM")
+        if item.get("redline_class") not in ALLOWED_REDLINE_CLASSES:
+            errors.append(f"{ctx}: invalid redline_class {item.get('redline_class')!r}")
+        perm = item.get("permanence")
+        if perm not in ALLOWED_PERMANENCE:
+            errors.append(f"{ctx}: invalid permanence {perm!r}")
+        _require_non_empty_list(item, "soc", ctx, errors)
+        _require_non_empty_list(item, "cann_affected", ctx, errors)
+        if perm == "version_bug":
+            for cv in item.get("cann_affected", []):
+                if str(cv).strip().lower() in {"all", "*", "any"}:
+                    errors.append(f"{ctx}: version_bug redline MUST pin exact CANN version, got {cv!r}")
+
+    # 2. empirical_skills.yaml
+    es = datasets.get("empirical_skills.yaml", {}).get("items", [])
+    seen_es = set()
+    for i, item in enumerate(es):
+        ctx = f"empirical_skills[{i}] ({item.get('id', '?')})"
+        sid = item.get("id", "")
+        if not sid or sid in seen_es:
+            errors.append(f"{ctx}: missing or duplicate id")
+        seen_es.add(sid)
+        for f in ("title", "condition", "strategy", "evidence", "verified_at", "source"):
+            _require_non_empty_str(item, f, ctx, errors)
+        if not VERIFIED_AT_RE.match(str(item.get("verified_at", ""))):
+            errors.append(f"{ctx}: verified_at must be YYYY-MM")
+        if item.get("kind") not in ALLOWED_SKILL_KINDS:
+            errors.append(f"{ctx}: invalid kind {item.get('kind')!r}")
+        if item.get("evidence_grade") not in ALLOWED_EVIDENCE_GRADES:
+            errors.append(f"{ctx}: evidence_grade MUST be L1 or L2 (L3 banned), got {item.get('evidence_grade')!r}")
+        _require_non_empty_list(item, "soc", ctx, errors)
+        _require_non_empty_list(item, "cann_versions", ctx, errors)
+        _require_non_empty_list(item, "op_class", ctx, errors)
+
+    # 3. tuning_traces.yaml
+    tt = datasets.get("tuning_traces.yaml", {}).get("items", [])
+    seen_tt = set()
+    for i, item in enumerate(tt):
+        ctx = f"tuning_traces[{i}] ({item.get('id', '?')})"
+        tid = item.get("id", "")
+        if not tid or tid in seen_tt:
+            errors.append(f"{ctx}: missing or duplicate id")
+        seen_tt.add(tid)
+        for f in ("title", "baseline", "final_result", "verified_at", "source"):
+            _require_non_empty_str(item, f, ctx, errors)
+        if not VERIFIED_AT_RE.match(str(item.get("verified_at", ""))):
+            errors.append(f"{ctx}: verified_at must be YYYY-MM")
+        _require_non_empty_list(item, "soc", ctx, errors)
+        _require_non_empty_list(item, "cann_versions", ctx, errors)
+        _require_non_empty_list(item, "op_class", ctx, errors)
+        _require_non_empty_list(item, "steps", ctx, errors)
+
+    # 4. hardware_baselines.yaml
+    hb = datasets.get("hardware_baselines.yaml", {}).get("items", [])
+    seen_hb = set()
+    hb_required = (
+        "sku", "arch", "aic_cores", "aiv_cores", "hbm_gb",
+        "ub_kb_physical", "ub_kb_safe", "l1_kb", "l0_kb", "l2_mb",
+        "icache_kb", "hbm_bw_gbs_ref", "cube_fp16_tflops_ref",
+        "vec_fp16_tflops_ref", "launch_empty_us_ref", "dma_align_best",
+        "verified_at", "source",
+    )
+    for i, item in enumerate(hb):
+        ctx = f"hardware_baselines[{i}] ({item.get('sku', '?')})"
+        sku = item.get("sku", "")
+        if not sku or sku in seen_hb:
+            errors.append(f"{ctx}: missing or duplicate sku")
+        seen_hb.add(sku)
+        for f in hb_required:
+            _require_non_empty_str(item, f, ctx, errors)
+        if not VERIFIED_AT_RE.match(str(item.get("verified_at", ""))):
+            errors.append(f"{ctx}: verified_at must be YYYY-MM")
+        _require_non_empty_list(item, "soc", ctx, errors)
+
+    # 5. meta_skills.md
+    meta_path = knowledge_dir / "meta_skills.md"
+    meta_count = 0
+    if meta_path.is_file():
+        meta_text = meta_path.read_text(encoding="utf-8")
+        meta_count = len(re.findall(r"^##\s+MS-\d+", meta_text, flags=re.MULTILINE))
+        if meta_count == 0:
+            errors.append("knowledge/meta_skills.md: no '## MS-XX' entries found")
+
+    datasets["_meta_count"] = meta_count
+    return datasets, errors
 
 
-def validate_hardware_baselines(doc: dict[str, Any], filename: str) -> None:
-    if not isinstance(doc.get("section"), str) or not doc["section"].strip():
-        raise ValueError(f"{filename}: missing non-empty 'section'")
-    items = doc.get("items")
-    if not isinstance(items, list) or not items:
-        raise ValueError(f"{filename}: 'items' must be a non-empty list")
-    seen_skus: set[str] = set()
-    for idx, item in enumerate(items, start=1):
-        for field in REQUIRED_HARDWARE_FIELDS:
-            if field not in item:
-                raise ValueError(f"{filename}: item #{idx} missing required field '{field}'")
-        sku = str(item["sku"]).strip()
-        if not sku or sku in seen_skus:
-            raise ValueError(f"{filename}: invalid or duplicate sku {sku!r}")
-        seen_skus.add(sku)
-        if not isinstance(item["soc"], list) or not item["soc"]:
-            raise ValueError(f"{filename}: item #{idx} 'soc' must be a non-empty list")
+def _fmt_source(src: str) -> str:
+    if src.startswith("https://") or src.startswith("http://"):
+        label = src.rsplit("/", 1)[-1] or src
+        return f"[{label}]({src})"
+    return f"`{src}`"
 
 
-def validate_tuning_traces(doc: dict[str, Any], filename: str) -> None:
-    if not isinstance(doc.get("section"), str) or not doc["section"].strip():
-        raise ValueError(f"{filename}: missing non-empty 'section'")
-    items = doc.get("items")
-    if not isinstance(items, list) or not items:
-        raise ValueError(f"{filename}: 'items' must be a non-empty list")
-    seen_ids: set[str] = set()
-    for idx, item in enumerate(items, start=1):
-        for field in REQUIRED_TRACE_FIELDS:
-            if field not in item:
-                raise ValueError(f"{filename}: item #{idx} missing required field '{field}'")
-        tid = str(item["id"]).strip()
-        if not tid or tid in seen_ids:
-            raise ValueError(f"{filename}: invalid or duplicate trace id {tid!r}")
-        seen_ids.add(tid)
-        for list_field in ("soc", "steps"):
-            if not isinstance(item[list_field], list) or not item[list_field]:
-                raise ValueError(f"{filename}: item #{idx} '{list_field}' must be a non-empty list")
+def render_readme(datasets: dict) -> str:
+    redlines = datasets["verified_redlines.yaml"]["items"]
+    skills = datasets["empirical_skills.yaml"]["items"]
+    verified_skills = [x for x in skills if x["kind"] == "verified"]
+    anti_patterns = [x for x in skills if x["kind"] == "anti_pattern"]
+    traces = datasets["tuning_traces.yaml"]["items"]
+    baselines = datasets["hardware_baselines.yaml"]["items"]
+    meta_count = datasets.get("_meta_count", 0)
 
-
-def _render_skill_table(items: list[dict[str, Any]]) -> list[str]:
-    rows = [
-        "| ID | 证据 / 权重 | 硬件 / CANN / 复核 | 适用条件 `c` | 策略/禁忌 `s` | 实测正反例证据 `e` |",
-        "| :--- | :---: | :--- | :--- | :--- | :--- |",
+    lines = [
+        "# Ascend Operator Empirical Hub（V7 纯实测昇腾算子调优知识库）",
+        "",
+        "> **100% 纯实测原则**：本库只收录真机实测或开源/线上日志证实的数据——不含通用教材、不含纯链接目录、不含无量化证据的 `L3` 猜测。所有条目受 `scripts/build_readme.py --check` 与 `scripts/check_freshness.py --offline` 硬门禁守护。",
+        "",
+        "## 目录",
+        "- [数据总览](#数据总览)",
+        "- [Agent 快速检索](#agent-快速检索)",
+        "- [已证实绝对红线](#已证实绝对红线)",
+        "- [实测正例经验](#实测正例经验)",
+        "- [已证伪反例与踩坑](#已证伪反例与踩坑)",
+        "- [真机多步消融轨迹](#真机多步消融轨迹)",
+        "- [硬件实测基线与天花板](#硬件实测基线与天花板)",
+        "- [调优元纪律（Meta-Skills）](#调优元纪律meta-skills)",
+        "",
+        "## 数据总览",
+        "",
+        "| 数据集 | 文件 | 条数 | 准入标准 |",
+        "| --- | --- | ---: | --- |",
+        f"| 已证实绝对红线 | [data/verified_redlines.yaml](data/verified_redlines.yaml) | {len(redlines)} | 实测 Bug/WA/OOM/超时/截断；`version_bug` 精确锁 CANN 版本 |",
+        f"| 实测正例经验（`verified`） | [data/empirical_skills.yaml](data/empirical_skills.yaml) | {len(verified_skills)} | 仅允许 `L1`/`L2` 量化 $\\sigma=(c,s,e)$ |",
+        f"| 已证伪反例（`anti_pattern`） | [data/empirical_skills.yaml](data/empirical_skills.yaml) | {len(anti_patterns)} | 仅允许 `L1`/`L2` 量化反例证据 |",
+        f"| 真机多步消融轨迹 | [data/tuning_traces.yaml](data/tuning_traces.yaml) | {len(traces)} | 含前后实测数据及回滚分支 |",
+        f"| 硬件实测基线 | [data/hardware_baselines.yaml](data/hardware_baselines.yaml) | {len(baselines)} | 按 SKU 核实天花板与底噪 |",
+        f"| 调优元纪律 | [knowledge/meta_skills.md](knowledge/meta_skills.md) | {meta_count} | 绑定实测现象的调优闭环纪律 |",
+        "",
+        "## Agent 快速检索",
+        "",
+        "详见 [AGENTS.md](AGENTS.md) 与 [CONTRIBUTING.md](CONTRIBUTING.md)。核心零依赖 CLI：",
+        "",
+        "```bash",
+        "# Step 0: 查询当前 SoC + CANN 的已证实绝对红线（version_bug 精确匹配版本）",
+        "python scripts/query_hub.py --redlines --soc 910B --cann 9.1.0 --json",
+        "",
+        "# Step 1: 查询硬件基线与天花板",
+        "python scripts/query_hub.py --hardware --soc 910B4 --json",
+        "",
+        "# Step 2: 查询实测正例、反例与多步消融轨迹",
+        "python scripts/query_hub.py --skills --soc 910C --op-class attention --json",
+        "python scripts/query_hub.py --skills --kind anti_pattern --json",
+        "python scripts/query_hub.py --traces --soc Ascend-950 --json",
+        "",
+        "# Step 3: 查询调优元纪律",
+        "python scripts/query_hub.py --meta --json",
+        "```",
+        "",
+        "## 已证实绝对红线",
+        "",
+        "| ID | 类别 / 性质 | SoC / CANN | 禁忌与安全替代 | 实测复现与来源 |",
+        "| --- | --- | --- | --- | --- |",
     ]
-    for it in sorted(items, key=lambda x: (GRADE_ORDER[x["evidence_grade"]], TIER_ORDER[x["tier"]], x["id"])):
-        badge = f"`{it['evidence_grade']}` / {'**S**' if it['tier'] == 'S' else 'A'}"
-        env = ", ".join(f"`{s}`" for s in it["soc"]) + f"<br>CANN `{it['cann']}` · `{it['verified_at']}`"
-        rows.append(
-            f"| `{it['id']}` | {badge} | {env} | {_esc_md(it['condition'])} | "
-            f"**{_esc_md(it['title'])}**：{_esc_md(it['strategy'])} | {_esc_md(it['evidence'])} |"
+    for x in redlines:
+        soc = ", ".join(x["soc"])
+        cann = ", ".join(x["cann_affected"])
+        lines.append(
+            f"| `{x['id']}` | `{x['redline_class']}` / `{x['permanence']}` | {soc} · `{cann}` "
+            f"| **禁**：{x['forbidden_action']}<br>**替**：{x['safe_alternative']} "
+            f"| {x['repro_evidence']}（{_fmt_source(x['source'])}，{x['verified_at']}） |"
         )
-    return rows
-
-
-def _render_redline_table(items: list[dict[str, Any]]) -> list[str]:
-    rows = [
-        "| ID | 类别 / 性质 | 硬件 / CANN | 禁止动作 | 安全替代方案 | 证据与检测 |",
-        "| :--- | :---: | :--- | :--- | :--- | :--- |",
-    ]
-    for it in sorted(items, key=lambda x: (REDLINE_CLASS_ORDER[x["redline_class"]], x["id"])):
-        env = ", ".join(f"`{s}`" for s in it["soc"]) + f"<br>CANN `{it['cann']}` · `{it['verified_at']}`"
-        perm = "`version_bug`" if it["permanence"] == "version_bug" else "`hw_isa_law`"
-        rows.append(
-            f"| `{it['id']}` | `{it['redline_class']}`<br>{perm} | {env} | "
-            f"**{_esc_md(it['title'])}**：{_esc_md(it['prohibited_action'])} | "
-            f"{_esc_md(it['safe_alternative'])} | {_esc_md(it['evidence'])}<br>检测：`{_esc_md(it['detection_cmd'])}` |"
-        )
-    return rows
-
-
-def _render_hardware_table(items: list[dict[str, Any]]) -> list[str]:
-    rows = [
-        "| SKU | AIC / AIV | UB(物理/安全) / L1 | L1 I-Cache | HBM 参考 BW | Cube / Vec 峰值 | 空核底噪 | 复核 |",
-        "| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
-    ]
-    for it in items:
-        rows.append(
-            f"| `{it['sku']}` | {it['aic_cores']} / {it['aiv_cores']} | "
-            f"{it['ub_kb_physical']}/{it['ub_kb_safe']} KiB / {it['l1_kb']} KiB | "
-            f"{_esc_md(it['icache_kb'])} | {_esc_md(it['hbm_bw_gbs_ref'])} | "
-            f"{_esc_md(it['cube_fp16_tflops_ref'])} / {_esc_md(it['vec_fp16_tflops_ref'])} | "
-            f"{_esc_md(it['launch_empty_us_ref'])} | `{it['verified_at']}` |"
-        )
-    return rows
-
-
-def _render_traces(items: list[dict[str, Any]]) -> list[str]:
-    rows: list[str] = []
-    for it in items:
-        soc = ", ".join(f"`{s}`" for s in it["soc"])
-        rows.extend([
-            f"### `{it['id']}` — {it['title']}",
-            f"- **环境与算子**：{soc} ｜ CANN `{it['cann']}` ｜ `{it['operator']}` ｜ 复核 `{it['verified_at']}`",
-            f"- **最终结果**：{it['final_result']}",
-            "- **演进步骤**：",
-        ])
-        for step in it["steps"]:
-            rows.append(f"  - {step}")
-        rows.extend([
-            f"- **核心经验**：{it['key_lesson']}（来源：`{it['source']}`）",
-            "",
-        ])
-    return rows
-
-
-def _esc_md(text: str) -> str:
-    return text.replace("|", "\\|").replace("\n", " ").strip()
-
-
-def render_readme(
-    sections: list[tuple[str, dict[str, Any]]],
-    skills_doc: dict[str, Any] | None = None,
-    hw_doc: dict[str, Any] | None = None,
-    traces_doc: dict[str, Any] | None = None,
-    redlines_doc: dict[str, Any] | None = None,
-) -> str:
-    all_items = [item for _, doc in sections for item in doc["items"]]
-    total_items = len(all_items)
-    tier_s = sum(1 for item in all_items if item["tier"] == "S")
-    tier_a = sum(1 for item in all_items if item["tier"] == "A")
-
-    lines: list[str] = [
-        "# Ascend Operator Hub（V4：昇腾 AI 算子调优参考知识库）",
-        "",
-        "> **纯参考知识库 + 离线微架构与模式手册 + 硬件代际硬隔离**：本仓专为 AI Agent 与算子工程师**查阅参考**而构建，不预设全流程自动调优闭环或防作弊治理指令，也不存放大体积 PDF / PPT 二进制文件。",
-        "",
-        f"当前共收录 **{total_items}** 条已核验外部链接（**Tier S 核心首选：{tier_s}** ｜ **Tier A 重要参考：{tier_a}**），"
-        f"**{len(skills_doc['items']) if skills_doc else 0}** 条实战实证 **Kernel Skill 三元组 `σ=(c,s,e)`**（"
-        f"`VERIFIED`={sum(1 for x in (skills_doc['items'] if skills_doc else []) if x['kind']=='verified')} ｜ "
-        f"`ANTI_PATTERN`={sum(1 for x in (skills_doc['items'] if skills_doc else []) if x['kind']=='anti_pattern')}），"
-        f"**{len(redlines_doc['items']) if redlines_doc else 0}** 条**已证实绝对红线**（零性能建议混入），"
-        f"并配套 **{len(KNOWLEDGE_DOCS)}** 篇本地离线技术参考与 Meta-Skill 文档。新增/剔除准则与硬件隔离规范见 [CONTRIBUTING.md](CONTRIBUTING.md)。",
-        "",
-        "## 本地离线参考知识与检索入口",
-        "",
-        "- **Agent 检索引导**：[`AGENTS.md`](AGENTS.md)（参考库定位、检索命令与硬件标签说明）",
-        "- **离线微架构与算子模式手册（`knowledge/`）**：",
-    ]
-
-    for kfile, kdesc in KNOWLEDGE_DOCS:
-        lines.append(f"  - [`knowledge/{kfile}`](knowledge/{kfile}) — {kdesc}")
 
     lines.extend([
-        "- **确定性检索 CLI（零第三方依赖）**：",
-        "  - 查外部索引：`python scripts/query_hub.py --soc Atlas-A2 --topic mla --include-ref`",
-        "  - 查本地离线手册：`python scripts/query_hub.py --scope knowledge --keyword \"skip-scale\"`",
-        "  - 联合检索（JSON）：`python scripts/query_hub.py --scope all --soc Atlas-A5 --keyword \"DeepEP\" --json`",
-        "  - **改码前必查绝对红线**：`python scripts/query_hub.py --redlines --soc Atlas-A2 --cann 9.1.0 --json`",
-        "  - 查性能反模式实例：`python scripts/query_hub.py --skills --kind anti_pattern --json`",
-        "  - 查实战正向实证：`python scripts/query_hub.py --skills --keyword \"32 KiB\" --json`",
-        "  - 查 L1 硬实证 / 硬件基线 / 演进轨迹：`python scripts/query_hub.py --skills --grade L1 --json` ｜ `--hardware --soc 910B4` ｜ `--traces --soc Atlas-A5`",
-        "  - 防过时与完整性门禁：`python scripts/check_freshness.py --offline`（线上加 `--json` 同步检测 HTTP 与 GitHub 活跃度）",
         "",
-        "## 收录原则与硬件隔离标签规范",
+        "## 实测正例经验",
         "",
-        "- **只留高权威算子知识**：聚焦 Attention / MLA / DSA / NSA、GEMM / Grouped GEMM、MoE 通算重叠（`MC2` / `DeepEP-Ascend`）、FP8 / HiF8 / FP4 / W4A16 低比特量化、CANN 开源底座与 DSL（`catlass` / `ops-*` / `hcomm` / `pto-isa` / `pypto` / `AscendNPU-IR` / `triton-ascend` / `tilelang-ascend` / `DeepGEMM-Ascend` / `FlashMLA` / `vllm-ascend` / `sgl-kernel-npu`），以及 `msprof` / `msopprof` / `msSanitizer` / `msProbe` 工具链。",
-        "- **严格剥离流程噪音**：不收录全流程 Agent 工作流 Skill、LLM-for-Kernel / RL 自动写核论文、评测基准元论文、个人二手打包案例仓与已被替代的早期基线（如 FA3）。",
-        "- **硬件代际与跨平台硬隔离标签（`soc`）**：",
-        "  - 昇腾硬件：`910B` / `Atlas-A2`、`910C` / `Atlas-A3`、`Ascend-950` / `Atlas-A5`（`DeepGEMM-Ascend`、`DeepEP-Ascend`、`FlashMLA` main 分支仅面向 `Ascend-950` / CANN 9.2+–9.3+，不可直接套用至 `910B` / `Atlas-A2` / `Atlas-A3`）",
-        "  - 非昇腾算法参照：`nvidia-gpu` + `methodology-ref`（仅作算法/架构参照，不可直接编译于昇腾）",
-        "  - 通用标签：`cross-platform`（跨硬件理论/标准）、`generic`（与具体 SoC 无关的通用工具）",
-        "- **人机共读 + 防失效**：`data/*.yaml` 为外部索引唯一数据源（`README.md` 由 `scripts/build_readme.py` 自动生成并校验重复 URL），易失效外链请补充 `archive_url` 快照。",
+        "| ID | 等级 | SoC / CANN | 条件 $c$ 与策略 $s$ | 实测证据 $e$ 与来源 |",
+        "| --- | :---: | --- | --- | --- |",
+    ])
+    for x in verified_skills:
+        soc = ", ".join(x["soc"])
+        cann = ", ".join(x["cann_versions"])
+        lines.append(
+            f"| `{x['id']}` | `{x['evidence_grade']}` | {soc} · `{cann}` "
+            f"| **c**：{x['condition']}<br>**s**：{x['strategy']} "
+            f"| {x['evidence']}（{_fmt_source(x['source'])}，{x['verified_at']}） |"
+        )
+
+    lines.extend([
         "",
-        "## 目录导航",
+        "## 已证伪反例与踩坑",
+        "",
+        "| ID | 等级 | SoC / CANN | 证伪对象 / 条件 $c$ 与避坑策略 $s$ | 实测反例证据 $e$ 与来源 |",
+        "| --- | :---: | --- | --- | --- |",
+    ])
+    for x in anti_patterns:
+        soc = ", ".join(x["soc"])
+        cann = ", ".join(x["cann_versions"])
+        lines.append(
+            f"| `{x['id']}` | `{x['evidence_grade']}` | {soc} · `{cann}` "
+            f"| **{x['title']}**<br>**c**：{x['condition']}<br>**s**：{x['strategy']} "
+            f"| {x['evidence']}（{_fmt_source(x['source'])}，{x['verified_at']}） |"
+        )
+
+    lines.extend([
+        "",
+        "## 真机多步消融轨迹",
         "",
     ])
-
-    nav_idx = 1
-    if redlines_doc:
-        rl_items = redlines_doc["items"]
-        vbug = sum(1 for x in rl_items if x["permanence"] == "version_bug")
-        hlaw = sum(1 for x in rl_items if x["permanence"] == "hw_isa_law")
-        lines.append(f"{nav_idx}. **{redlines_doc['section']}**（`{len(rl_items)}` 条：`hw_isa_law`=`{hlaw}` / `version_bug`=`{vbug}`）— 数据源：[`data/{VERIFIED_REDLINES_FILE}`](data/{VERIFIED_REDLINES_FILE})")
-        nav_idx += 1
-    if skills_doc:
-        s_items = skills_doc["items"]
-        s_anti = sum(1 for x in s_items if x["kind"] == "anti_pattern")
-        s_ver = sum(1 for x in s_items if x["kind"] == "verified")
-        lines.append(f"{nav_idx}. **{skills_doc['section']}**（`{len(s_items)}` 条：`VERIFIED`=`{s_ver}` / `ANTI_PATTERN`=`{s_anti}`）— 数据源：[`data/{EMPIRICAL_SKILLS_FILE}`](data/{EMPIRICAL_SKILLS_FILE})")
-        nav_idx += 1
-
-    for fname, doc in sections:
-        items = doc["items"]
-        sc = sum(1 for x in items if x["tier"] == "S")
-        ac = sum(1 for x in items if x["tier"] == "A")
-        lines.append(f"{nav_idx}. **{doc['section']}**（`{len(items)}` 条：S=`{sc}` / A=`{ac}`）— 数据源：[`data/{fname}`](data/{fname})")
-        nav_idx += 1
-
-    if redlines_doc:
+    for t in traces:
+        soc = ", ".join(t["soc"])
+        cann = ", ".join(t["cann_versions"])
         lines.extend([
-            "",
-            "---",
-            "",
-            f"## {redlines_doc['section']}",
-            "",
-            f"> {redlines_doc['description']}（数据源：[`data/{VERIFIED_REDLINES_FILE}`](data/{VERIFIED_REDLINES_FILE})）",
-            "",
+            f"### `{t['id']}` — {t['title']}",
+            f"- **环境**：{soc} · CANN `{cann}` · 核验：`{t['verified_at']}` · 来源：{_fmt_source(t['source'])}",
+            f"- **基线**：{t['baseline']}",
+            f"- **最终结果**：{t['final_result']}",
         ])
-        lines.extend(_render_redline_table(redlines_doc["items"]))
+        for st in t["steps"]:
+            lines.append(f"  - {st}")
         lines.append("")
 
-    if hw_doc:
-        lines.extend([
-            "",
-            "---",
-            "",
-            f"## {hw_doc['section']}",
-            "",
-            f"> {hw_doc['description']}（数据源：[`data/{HARDWARE_BASELINES_FILE}`](data/{HARDWARE_BASELINES_FILE})）",
-            "",
-        ])
-        lines.extend(_render_hardware_table(hw_doc["items"]))
-        lines.append("")
+    lines.extend([
+        "## 硬件实测基线与天花板",
+        "",
+        "| SKU | SoC | AIC / AIV | UB (物理/安全) | L1 I-Cache | HBM BW / Cube FP16 | 空核底噪 ref | 来源 |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- |",
+    ])
+    for b in baselines:
+        soc = ", ".join(b["soc"])
+        lines.append(
+            f"| `{b['sku']}` | {soc} | {b['aic_cores']} / {b['aiv_cores']} "
+            f"| {b['ub_kb_physical']} / {b['ub_kb_safe']} KB | {b['icache_kb']} "
+            f"| {b['hbm_bw_gbs_ref']} / {b['cube_fp16_tflops_ref']} | {b['launch_empty_us_ref']} "
+            f"| {_fmt_source(b['source'])} ({b['verified_at']}) |"
+        )
 
-    if traces_doc:
-        lines.extend([
-            "---",
-            "",
-            f"## {traces_doc['section']}",
-            "",
-            f"> {traces_doc['description']}（数据源：[`data/{TUNING_TRACES_FILE}`](data/{TUNING_TRACES_FILE})）",
-            "",
-        ])
-        lines.extend(_render_traces(traces_doc["items"]))
-
-    if skills_doc:
-        s_items = skills_doc["items"]
-        anti_items = [x for x in s_items if x["kind"] == "anti_pattern"]
-        verified_items = [x for x in s_items if x["kind"] == "verified"]
-        lines.extend([
-            "",
-            "---",
-            "",
-            f"## {skills_doc['section']}",
-            "",
-            f"> {skills_doc['description']}（数据源：[`data/{EMPIRICAL_SKILLS_FILE}`](data/{EMPIRICAL_SKILLS_FILE}) ｜ 元规则：[`knowledge/meta_skills.md`](knowledge/meta_skills.md)）",
-            "",
-            "### 性能反模式实例（`ANTI_PATTERN` — 特定工况变慢/测不准，非绝对红线）",
-            "",
-        ])
-        lines.extend(_render_skill_table(anti_items))
-        lines.extend([
-            "",
-            "### 正向实证经验（`VERIFIED` — 附带量化收益与机理）",
-            "",
-        ])
-        lines.extend(_render_skill_table(verified_items))
-        lines.append("")
-
-    for fname, doc in sections:
-        lines.extend([
-            "",
-            "---",
-            "",
-            f"## {doc['section']}",
-            "",
-            f"> {doc['description']}（数据源：[`data/{fname}`](data/{fname})）",
-            "",
-        ])
-        items = sorted(doc["items"], key=lambda x: TIER_ORDER[x["tier"]])
-        if not items:
-            lines.extend([
-                f"暂无条目。可直接编辑 [`data/{fname}`](data/{fname}) 并按文件内模板添加高价值 PPT / 视频 / 博客网址。",
-                "",
-            ])
-            continue
-
-        lines.extend([
-            "| 权重 | 资源名称 | 类型 | 适用硬件 | 标签 | 核心摘要（TL;DR） |",
-            "| :---: | :--- | :---: | :--- | :--- | :--- |",
-        ])
-        for item in items:
-            tier_cell = "**S**" if item["tier"] == "S" else "A"
-            title = _esc_md(item["title"])
-            url = item["url"]
-            archive = item.get("archive_url") or ""
-            link_cell = f"[{title}]({url})"
-            if archive:
-                link_cell += f"（[快照]({archive})）"
-            item_type = f"`{item['type']}`"
-            soc = ", ".join(f"`{s}`" for s in item["soc"])
-            topics = ", ".join(f"`{t}`" for t in item["topics"])
-            tldr = _esc_md(item["tldr"])
-            if item.get("cann"):
-                tldr = f"[CANN {item['cann']}] {tldr}"
-            lines.append(f"| {tier_cell} | {link_cell} | {item_type} | {soc} | {topics} | {tldr} |")
-        lines.append("")
-
-    return "\n".join(lines).rstrip() + "\n"
-
-
-def build_from_dir(repo_root: Path) -> str:
-    for kfile, _ in KNOWLEDGE_DOCS:
-        kpath = repo_root / "knowledge" / kfile
-        if not kpath.is_file():
-            raise ValueError(f"Missing local knowledge document: knowledge/{kfile}")
-
-    sections: list[tuple[str, dict[str, Any]]] = []
-    seen_urls: dict[str, str] = {}
-    for fname in DATA_ORDER:
-        path = repo_root / "data" / fname
-        content = path.read_text(encoding="utf-8")
-        doc = load_yaml_text(content, fname)
-        validate_doc(doc, fname)
-        for idx, item in enumerate(doc["items"], start=1):
-            norm_url = item["url"].rstrip("/")
-            if norm_url in seen_urls:
-                raise ValueError(f"{fname}: item #{idx} duplicates url {item['url']!r} already in {seen_urls[norm_url]}")
-            seen_urls[norm_url] = f"{fname}:#{idx}"
-        sections.append((fname, doc))
-    skills_path = repo_root / "data" / EMPIRICAL_SKILLS_FILE
-    skills_doc: dict[str, Any] | None = None
-    if skills_path.exists():
-        skills_doc = load_yaml_text(skills_path.read_text(encoding="utf-8"), EMPIRICAL_SKILLS_FILE)
-        validate_empirical_skills(skills_doc, EMPIRICAL_SKILLS_FILE)
-    hw_path = repo_root / "data" / HARDWARE_BASELINES_FILE
-    hw_doc: dict[str, Any] | None = None
-    if hw_path.exists():
-        hw_doc = load_yaml_text(hw_path.read_text(encoding="utf-8"), HARDWARE_BASELINES_FILE)
-        validate_hardware_baselines(hw_doc, HARDWARE_BASELINES_FILE)
-
-    tr_path = repo_root / "data" / TUNING_TRACES_FILE
-    tr_doc: dict[str, Any] | None = None
-    if tr_path.exists():
-        tr_doc = load_yaml_text(tr_path.read_text(encoding="utf-8"), TUNING_TRACES_FILE)
-        validate_tuning_traces(tr_doc, TUNING_TRACES_FILE)
-
-    rl_path = repo_root / "data" / VERIFIED_REDLINES_FILE
-    redlines_doc: dict[str, Any] | None = None
-    if rl_path.exists():
-        redlines_doc = load_yaml_text(rl_path.read_text(encoding="utf-8"), VERIFIED_REDLINES_FILE)
-        validate_verified_redlines(redlines_doc, VERIFIED_REDLINES_FILE)
-
-    return render_readme(sections, skills_doc, hw_doc, tr_doc, redlines_doc)
+    lines.extend([
+        "",
+        "## 调优元纪律（Meta-Skills）",
+        "",
+        f"完整 {meta_count} 条实测调优元纪律见 [knowledge/meta_skills.md](knowledge/meta_skills.md)（`MS-01` ~ `MS-07`：开工红线门禁、`.o < 32 KiB` 与本地门禁前置、2 轮无增益架构跃迁、每 3 版减法消融、配对 A/B 与 OJ 噪声认知、Eager/Graph 双验收、正反例回写闭环）。",
+        "",
+        "---",
+        "",
+        "> 本文件由 `python scripts/build_readme.py` 自动生成，请勿手工直接修改。更新数据后运行 `python scripts/build_readme.py && python scripts/check_freshness.py --offline --json`。",
+        "",
+    ])
+    return "\n".join(lines)
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Build README.md from data/*.yaml")
-    parser.add_argument("--check", action="store_true", help="Verify README.md matches generated output without writing.")
+    parser = argparse.ArgumentParser(description="Validate V7 pure-empirical datasets and build README.md")
+    parser.add_argument("--check", action="store_true", help="Verify README.md is up to date without overwriting")
     args = parser.parse_args()
 
-    repo_root = Path(__file__).resolve().parent.parent
-    generated = build_from_dir(repo_root)
-    readme_path = repo_root / "README.md"
+    datasets, errors = validate_all(ROOT)
+    if errors:
+        for e in errors:
+            print(f"[ERROR] {e}", file=sys.stderr)
+        return 1
 
+    rendered = render_readme(datasets)
     if args.check:
-        current = readme_path.read_text(encoding="utf-8") if readme_path.exists() else ""
-        if current != generated:
-            print("ERROR: README.md is out of date. Run `python scripts/build_readme.py`.", file=sys.stderr)
+        if not README_PATH.is_file():
+            print("[ERROR] README.md does not exist", file=sys.stderr)
             return 1
-        print("OK: README.md is up to date, knowledge docs exist, and all data/*.yaml schemas are valid.")
+        current = README_PATH.read_text(encoding="utf-8")
+        if current != rendered:
+            print("[ERROR] README.md is out of sync with data/. Run: python scripts/build_readme.py", file=sys.stderr)
+            return 1
+        print("[OK] V7 pure-empirical schemas & README.md sync verified.")
         return 0
 
-    readme_path.write_text(generated, encoding="utf-8")
-    print(f"Updated {readme_path}")
+    README_PATH.write_text(rendered, encoding="utf-8", newline="\n")
+    print(f"[OK] Generated {README_PATH.name} ({len(rendered)} chars).")
     return 0
 
 

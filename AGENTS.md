@@ -1,64 +1,49 @@
-# AGENTS.md — Ascend Operator Hub (V4)
+# Ascend Operator Empirical Hub — Agent 操作协议（V7 纯实测版）
 
-This repository is a **reference-only Ascend NPU AI operator knowledge hub**. It provides offline microarchitecture/pattern manuals and a curated, hardware-isolated external index. It is **not** an opinionated full-loop autonomous tuning framework.
+> **核心定位（100% 纯实测）**：本仓库只收录经过真实设备测量或线上/开源真机日志证实的绝对红线、量化经验三元组 $\sigma=(c,s,e)$、多步消融轨迹、实测硬件基线与调优元纪律。
+>
+> **零通用噪声原则**：不包含任何通用教材手册、纯概念文档、外部论文/链接导航目录或无量化证据的 `L3` 猜测；由 `scripts/build_readme.py --check` 与 `scripts/check_freshness.py --offline` 硬门禁拦截。
 
-## Local Offline References (`knowledge/`)
+## 1. 标准 4 步开机检索流程（写代码前必执行）
 
-Consult these concise manuals when looking up hardware constraints, optimization patterns, or profiling metrics:
+按顺序调用零第三方依赖 CLI（支持 `--json` 机器可读输出）：
 
-- [`knowledge/hardware_specs.md`](knowledge/hardware_specs.md) — AIC/AIV 1:2 decoupled architecture, 910B/A2 on-chip SRAM budgets, Ascend 950 / A5 deltas, and generation isolation matrix.
-- [`knowledge/msopprof_diagnosis.md`](knowledge/msopprof_diagnosis.md) — Profiling/debugging tools (`msprobe`, `mssanitizer`, `msprof op`, `msprof-analyze`), pipeline units, symptom-to-action matrix, and Roofline metrics.
-- [`knowledge/ascendc_pitfalls.md`](knowledge/ascendc_pitfalls.md) — 32B/512B alignment, UB double-buffering traps, ND/NZ layout, `TQue`/flag sync deadlocks, FP32 accumulation, and CUDA-to-Ascend porting traps.
-- [`knowledge/gemm_and_layout.md`](knowledge/gemm_and_layout.md) — Cube pipeline tiling, `FRACTAL_NZ` layout, FixPipe epilogue fusion, L2 grid swizzling, and Grouped/MoE GEMM patterns.
-- [`knowledge/attention_mla_fusion.md`](knowledge/attention_mla_fusion.md) — Asymmetric AIC/AIV overlap, Online Softmax & skip-scale on UB, 1C2V vs 1C1V trade-offs, MLA/DSA sparse attention, and end-to-end fusion.
-- [`knowledge/moe_comm_and_quant.md`](knowledge/moe_comm_and_quant.md) — MoE EP comm-compute overlap (`MC2` on A2/A3 vs `HCOMM`/`UBMEM`/`URMA` on A5) and low-bit quantization (`W4A16`, `FP8`, `HiF8`, `MXFP8`, `MXFP4`).
-- [`knowledge/meta_skills.md`](knowledge/meta_skills.md) — Empirical tuning discipline (`MS-01`~`MS-07`): `.o < 32 KiB` gate, 2-round no-gain architecture leap, every-3-versions subtraction ablation, version-pinned taboo promotion.
-- [`data/verified_redlines.yaml`](data/verified_redlines.yaml) — **Verified Absolute Redlines** (`RL-*`, `hw_isa_law` & exact-pinned `version_bug`; ZERO performance heuristics mixed in).
-- [`data/empirical_skills.yaml`](data/empirical_skills.yaml) — Quantified Kernel Skill triples `σ = (c, s, e)` (`TABOO` redlines & `VERIFIED` positive rules with SoC/CANN version bounds).
-- [`data/hardware_baselines.yaml`](data/hardware_baselines.yaml) — Machine-readable SKU ceiling baselines (`910B1/B2/B3/B4`, `910C`, `Ascend 950`: cores, SRAM, I-Cache, BW, launch floor).
-- [`data/tuning_traces.yaml`](data/tuning_traces.yaml) — Real multi-step ablation traces (`TRACE-FIELD-ICACHE-001`, `TRACE-A5-FLASHMLA-001`).
-- Anti-staleness gate: `python scripts/check_freshness.py --offline` (add `--json` online for HTTP + GitHub repo activity).
+- **Step 0（绝对红线门禁）**：先查当前目标 SoC 与 CANN 版本的已证实实测红线（`version_bug` 仅精确匹配对应 CANN 版本）：
+  ```bash
+  python scripts/query_hub.py --redlines --soc <SoC> --cann <CANN> --json
+  ```
+- **Step 1（硬件基线与天花板）**：查询目标芯片 SKU 的核数、SRAM、L1 I-Cache、带宽、算力与实测空核底噪：
+  ```bash
+  python scripts/query_hub.py --hardware --soc <SoC> --json
+  ```
+- **Step 2（实测三元组与消融轨迹）**：检索对应算子类别的正例（`verified`）与已证伪反例（`anti_pattern`），并参考相近真机多步消融轨迹：
+  ```bash
+  python scripts/query_hub.py --skills --soc <SoC> --op-class <op> --json
+  python scripts/query_hub.py --traces --soc <SoC> --json
+  ```
+- **Step 3（调优元纪律）**：阅读 [knowledge/meta_skills.md](knowledge/meta_skills.md)（`MS-01` ~ `MS-07`），严格执行二进制体积检查、2 轮无增益跃迁、每 3 版减法消融与噪声/模式校验。
 
-## Deterministic Query CLI (`scripts/query_hub.py`)
+## 2. 仓库目录（唯一允许资产清单）
 
-Use `scripts/query_hub.py` instead of scanning raw files blindly:
+| 路径 | 职责 | 准入级别 |
+| --- | --- | --- |
+| `data/verified_redlines.yaml` | 实测编译器 Bug、精度 WA、越界/OOM/超时与通信红线 | 必须含真实复现或日志证据 |
+| `data/empirical_skills.yaml` | 实测三元组 $\sigma=(c,s,e)$（含 `verified` 正例与 `anti_pattern` 反例） | 仅允许 `L1` / `L2` 量化证据 |
+| `data/tuning_traces.yaml` | 真机多步优化与回滚消融轨迹 | 必须含前后实测耗时或吞吐 |
+| `data/hardware_baselines.yaml` | 各芯片 SKU 实测/已核实天花板与 I-Cache/空核参考 | 注明实测或核验来源 |
+| `knowledge/meta_skills.md` | 7 条经实测验证的调优元纪律（`MS-01` ~ `MS-07`） | 绑定具体实测现象 |
+| `scripts/build_readme.py` | 零依赖 YAML 校验、`README.md` 生成与纯实测白名单门禁 | `--check` 必过 |
+| `scripts/query_hub.py` | 面向 Agent 的精准条件检索 CLI | `--json` 全模式支持 |
+| `scripts/check_freshness.py` | 结构、时效（`verified_at`）与溯源 URL 校验 | `--offline` 必过 |
 
-- Query external index (`data/*.yaml`, default `--scope links`):
-  - `python scripts/query_hub.py --soc Atlas-A2 --topic mla`
-  - `python scripts/query_hub.py --soc Atlas-A2 --topic mla --include-ref`
-  - `python scripts/query_hub.py --soc Atlas-A5 --tier S --json`
-- Query local offline knowledge sections (`knowledge/*.md`):
-  - `python scripts/query_hub.py --scope knowledge --keyword "bank conflict"`
-- Query empirical Kernel Skill triples `σ = (c, s, e)` (`--skills` is shorthand for `--scope skills`):
-  - `python scripts/query_hub.py --redlines --soc Atlas-A2 --cann 9.1.0 --json`
-  - `python scripts/query_hub.py --skills --kind anti_pattern --json`
-  - `python scripts/query_hub.py --skills --keyword "32 KiB" --json`
-  - `python scripts/query_hub.py --skills --grade L1 --json`
-  - `python scripts/query_hub.py --hardware --soc 910B4 --json`
-  - `python scripts/query_hub.py --traces --soc Atlas-A5 --json`
-- Query all three (`knowledge`, `skills`, `resources`) in one call:
-  - `python scripts/query_hub.py --scope all --soc Atlas-A5 --keyword "DeepEP" --json`
+## 3. 回写与防退化硬约束
 
-Tag behavior:
-- `--soc` expands Ascend generation aliases (`Atlas-A2 ↔ 910B`, `Atlas-A3 ↔ 910C`, `Atlas-A5 ↔ Ascend-950`) and includes `generic` tools while isolating other Ascend generations and `nvidia-gpu`.
-- `--strict-soc` disables alias expansion and `generic` inclusion for exact single-tag matching.
-- `--include-ref` (with an Ascend `--soc`) also includes `cross-platform` and `methodology-ref` algorithmic references.
-- `--topic` uses substring matching when length `>= 4` (e.g., `--topic quant` matches `quantization`).
-- Valid hardware/scope tags: `910B`, `Atlas-A2`, `Atlas-A3`, `Ascend-950`, `Atlas-A5`, `nvidia-gpu`, `methodology-ref`, `cross-platform`, `generic`.
-
-## Hardware Isolation Reminder
-
-- Entries tagged `Ascend-950` / `Atlas-A5` (e.g., `DeepGEMM-Ascend`, `DeepEP-Ascend`, `FlashMLA` main branch) target Da Vinci v3 / CANN 9.2+–9.3+ and must not be assumed compatible with `910B` / `Atlas-A2` / `Atlas-A3`.
-- Entries tagged `nvidia-gpu` + `methodology-ref` are algorithmic/architectural references only, not runnable Ascend code.
-
-## Repository Maintenance Commands
-
-- Edit only `data/*.yaml` as the single source of truth for external links (keep single-line double-quoted JSON strings and inline bracket arrays for zero-dependency stdlib YAML parsing).
-- Regenerate `README.md`: `python scripts/build_readme.py`
-- Validate schema, duplicate URLs, local `knowledge/` files, and `README.md` sync: `python scripts/build_readme.py --check`
-- Smoke-test query CLI: `python scripts/query_hub.py --tier S --json`
-
-## Hard Repo Rules
-
-- Do **NOT** commit large binary PDFs/PPTs. Store curated URLs (with `archive_url` snapshots when available) and concise local markdown references only.
-- Do **NOT** modify `.github/workflows/` unless the GitHub token has the `workflow` scope; keep templates in `templates/workflows/`.
+1. **禁止写入未量化经验**：`empirical_skills.yaml` 的 `evidence_grade` 只允许 `L1`（真机前后对比/严格对照实验）或 `L2`（官方/开源实测报告指标）；任何 `L3` 或无数字条目会被 `build_readme.py --check` 直接拒绝。
+2. **禁止版本泛化污染**：`permanence: version_bug` 的红线必须在 `cann_affected` 中精确锁定受影响版本（禁止 `"all"` 或 `"*"`），防止跨版本误拦截或误导。
+3. **禁止塞回通用文件**：`data/` 与 `knowledge/` 严格按白名单校验；任何未登记的 `.yaml` 或 `.md` 会触发门禁失败。
+4. **提交前必跑门禁**：
+   ```bash
+   python scripts/build_readme.py --check
+   python scripts/check_freshness.py --offline --json
+   ```
+5. **CI 模板说明**：因受限令牌作用域隔离，CI 工作流模板存放于 `templates/workflows/`。

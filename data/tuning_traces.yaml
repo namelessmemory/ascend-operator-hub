@@ -1,24 +1,75 @@
-section: "实战调优轨迹库（多版本消融与正反例账本）"
-description: "记录真实算子从基线到逼近物理极限的逐步演进（单变量改动、.o/流水指标/算力变化与 KEEP/REVERT/TABOO 裁决），零编造数据。"
+section: "真机多步消融轨迹库（Empirical Tuning Traces）"
+description: "记录真实调优从基线到最终版本的逐步变更、保留收益与回滚失败项，供 Agent 复用演进策略与规避已知死路。"
 items:
   - id: "TRACE-FIELD-ICACHE-001"
-    title: "910B 实机模板槽位精简、L1 I-Cache 压制与 CANN 9.1.0 noinline 翻车轨迹"
+    title: "现场实测：模板槽位收敛 + .o 压入 32 KiB L1 I-Cache 与 CANN 9.1.0 noinline 踩坑轨迹"
     soc: ["910B", "Atlas-A2"]
-    cann: "9.1.0"
-    operator: "Ascend C multi-variant kernel (field tuning)"
-    final_result: ".o 压入 22.2 KiB / 26.3 KiB（< 32 KiB L1 I-Cache）提速立竿见影；定位并拉黑 CANN 9.1.0 __attribute__((noinline)) WA 0 分 Bug"
-    steps: ["Step 1 [KEEP] 模板槽位 7-slot -> 4-slot / 2-slot：降低二进制膨胀与调度分派开销", "Step 2 [KEEP] v36 精简冗余分支与内联，将设备端 .o 压到 22.2 KiB / 26.3 KiB（< 32 KiB L1 I-Cache），实测效果立竿见影", "Step 3 [TABOO] v37/v38 试图对设备端冷路径加 __attribute__((noinline)) 进一步压体积 -> 触发 CANN 9.1.0 编译器 Bug，线上 WA 0 分，已移除并写入 KS-COMP-001"]
-    key_lesson: "控制设备端代码体积必须靠减法与缩模板槽位，严禁在 CANN 9.1.0 对冷路径加 __attribute__((noinline))。"
+    cann_versions: ["9.1.0"]
+    op_class: ["generic", "icache", "dispatch"]
+    baseline: "7-slot 模板展开导致 .o 超出 32 KiB L1 I-Cache，调度与取指开销偏高"
+    final_result: "v36 将 .o 压缩至 22.2 KiB / 26.3 KiB (< 32 KiB)，效果立竿见影；确认 v37/v38 冷路径 noinline 为绝对红线"
+    steps:
+      - "Step 1（保留）：模板槽位从 7-slot 收敛至 4-slot / 2-slot，减少二进制膨胀与分发开销"
+      - "Step 2（保留）：v36 将关键 kernel .o 体积压至 22.2 KiB / 26.3 KiB（< 32 KiB L1 I-Cache），立刻获得实测提速"
+      - "Step 3（回滚/红线）：v37/v38 尝试对设备端冷路径加 __attribute__((noinline))，在 CANN 9.1.0 触发编译器 Bug 导致线上 WA 0 分；已沉淀为 RL-COMP-001"
     verified_at: "2026-12"
-    source: "field-tuning"
+    source: "field-tuning:v36-v38"
 
   - id: "TRACE-A5-FLASHMLA-001"
-    title: "DeepSeek FlashMLA 昇腾 950 稀疏注意力前向/解码演进轨迹"
+    title: "DeepSeek FlashMLA：Ascend 950（A5）DSA Prefill 95% / Decoding 83% 演进轨迹"
     soc: ["Ascend-950", "Atlas-A5"]
-    cann: "9.2+"
-    operator: "DeepSeek Sparse Attention (DSA) Prefill & Decoding (h_q=64, d=512)"
-    final_result: "Prefill 达 410 TFLOPS（理论上限 95%），Decoding 达 360 TFLOPS（理论上限 83%）"
-    steps: ["Step 1 [KEEP] 算存比建模选 h_q=64（vs h_q=128 会占满 256 KB L0C 且 MMAD M=64 已打满 Cube）", "Step 2 [TABOO] 排除 L0C 原地 rescale 方案（搬出再乘单位阵需 64x64x512 FP32 MMAD，关 HF32 时耗时 8192 周期）-> 改将 FP32 accumulator 放 Vector Core", "Step 3 [TABOO] 排除 1C1V 方案（MTE2 issue queue=16 仅够 32 token、Dequant 受限、FixPipe 要求 B_TOPK > 73.14）-> 采用 1C2V", "Step 4 [TABOO] 排除稀疏 KV 直接 GM->L1（BIU 仅源目的均连续才合并，卡在 L2 带宽）-> 改走 GM->UB->SIMD VF ND2NZ->L1", "Step 5 [KEEP] 启用 skip-scale（RESCALE_THRES=6）、gather2（burst_count=2）、KV data/scale 同 token 相邻排布，以及 VLOOP + 融合 main/drain 循环控制 Cube 32K / Vector 16K / VF 8K icache"]
-    key_lesson: "硬件微架构硬约束（MTE2 队列深度、BIU 合并条件、8K/16K/32K I-Cache）必须在写流水前定量建模排除死路。"
+    cann_versions: ["9.2+"]
+    op_class: ["attention", "mla", "prefill", "decode"]
+    baseline: "1C1V 绑定撞上 MTE2 Q=16、Dequant 与 FixPipe 128 B/cyc 三重墙；稀疏 GM->L1 撞 5 TB/s L2 带宽墙；L0C 单位阵 rescale 耗 8,192 cycles"
+    final_result: "Prefill 达到 410 TFLOPS（95% 峰值利用率），Decoding 达到 360 TFLOPS（83% 峰值利用率）"
+    steps:
+      - "Step 1（否定）：弃用 1C1V（FixPipe 128 B/cyc 需 B_TOPK > 73.14），转向 1C2V 协同架构"
+      - "Step 2（保留）：以 gather2（burst_count=2）+ token data/scale 同址布局替换稀疏 GM->L1 直搬"
+      - "Step 3（否定）：弃用单位阵 Matmul L0C rescale（8,192 cycles），改用 RESCALE_THRES=6 跳过非必要 rescale"
+      - "Step 4（保留）：引入 VLOOP 与融合 main/drain 循环适配 Cube 32K / Vector 16K / SIMD-VF 8K I-Cache，达成 410 / 360 TFLOPS"
     verified_at: "2026-09"
     source: "https://github.com/deepseek-ai/FlashMLA/blob/main/docs/20260930-ascend-prefill-deep-dive-zh.md"
+
+  - id: "TRACE-A3-BMMS-001"
+    title: "BatchMatmul+MaxSum（Atlas-A3）多日分桶消融与反例回滚轨迹"
+    soc: ["910C", "Atlas-A3"]
+    cann_versions: ["9.0.0"]
+    op_class: ["matmul", "cube", "splitk"]
+    baseline: "(1,64,64,32) 初始 1,958.7 µs；(64,32,64,64) 误入 Scalar 兜底 WA 且 11,684.7 µs；OJ case 15 为 33.14 µs"
+    final_result: "(1,64,64,32) 降至 14.2 µs；(64,32,64,64) 切 Cube 后通过且降至 29.6 µs（395x）；OJ case 15 降至 15.75 µs（2.10x）"
+    steps:
+      - "Step 1（保留/红线）：限制 Scalar 路径仅 B*M*N*K<=8192，修复 (64,32,64,64) WA（11,684.7 -> 29.6 µs），(1,64,64,32) 优化至 14.2 µs"
+      - "Step 2（回滚）：尝试 Matmul 直写 UB 省 GM 往返，64x4096x128 退化 82.8 -> 112.9 µs（+36%），未对齐 N-tail 至 ms 级"
+      - "Step 3（保留）：改用双缓冲 GM C scratch + 异步 IterateAll，实测 47.8 -> 38.1 µs 及 85.7 -> 66.8 µs"
+      - "Step 4（分桶保留/回滚）：N-Split 在小 M 下 82.8 -> 23.8 µs，但在 M=512,N=2048,K=128 退化 83.2 -> 190.3 µs（+129%）已回滚"
+      - "Step 5（甜点锁定）：短 M 长 K 启用 Split-K，K_block=1024 使 OJ case 15 从 33.14 -> 15.75 µs（2.10x）；K_block=512（25.7 -> 33.5 µs）与 2048（15.75 -> 16.16 µs）均退化放弃"
+    verified_at: "2026-12"
+    source: "https://github.com/HyosungSink/CANN-AscendC-optimization-Cases/blob/main/12-contest-batchmatmul-maxsum-a3/docs/optimal_log.md"
+
+  - id: "TRACE-910B3-SINKHORN-001"
+    title: "mhc_sinkhorn（910B3）标量 3,048.97 µs -> 向量 28.16 µs 与跨步 DMA/屏障证伪轨迹"
+    soc: ["910B3", "Atlas-A2"]
+    cann_versions: ["9.0.0"]
+    op_class: ["sinkhorn", "vector", "dma"]
+    baseline: "初始标量实现耗时 3,048.97 µs"
+    final_result: "主路径逐步降至 28.16 µs（约 108x）；n<8 跨步 DMA 将 1024x6 从 40.83 -> 33.49 µs（-18.0%），mte2/mte3 降 54%/68%"
+    steps:
+      - "Step 1（保留）：标量 3,048.97 µs -> step-4 116.96 µs -> step-5 37.41 µs -> step-6a 31.05 µs -> step-6b 28.16 µs"
+      - "Step 2（保留）：step-7 对 n<8 用跨步突发 DMA 替代逐行搬运，mte2/mte3 -54%/-68%，1024x6 40.83 -> 33.49 µs（-18.0%），1024x4 36.37 -> 33.60 µs（-7.6%）"
+      - "Step 3（证伪）：删光每 pass 全部 62 个 PipeBarrier<PIPE_V> 仅省 0.14 µs/pass（2.26 ns/barrier），Scalar 收益为 0；确认 Task - aiv（2.8-3.4 µs）为启动底噪"
+    verified_at: "2026-12"
+    source: "https://github.com/HyosungSink/CANN-AscendC-optimization-Cases/blob/main/14-contest-mhc-sinkhorn-a2/docs/mhc_sinkhorn_optimization.md"
+
+  - id: "TRACE-910C-FLASHQSA-001"
+    title: "Flash-QSA（910C）消除 64K Prefill TIMEOUT 并实现 8-NPU Decode 3.29x 加速轨迹"
+    soc: ["910C", "Atlas-A3"]
+    cann_versions: ["8.2.RC1"]
+    op_class: ["attention", "prefill", "decode"]
+    baseline: "64K Prefill 稠密布尔 mask 分配 >40 GiB 触发 AICORE_TIMEOUT (507014)；8-NPU 48L 64K Decode 为 131.54 ms/tok"
+    final_result: "B=1 64K Decode 达 0.0396 ms；B=32 加速 5.36x；8-NPU 48L 64K Decode 降至 40.02 ms/tok（3.29x），Prefill 加速 1.52x"
+    steps:
+      - "Step 1（修复红线）：以 S_sub=1024 分块与 UB 内 expand_bool_mask 替代稠密 mask（>40 GiB -> <=64 MB），消除 507014 超时"
+      - "Step 2（保留）：实现 48-AIV Split-K FlashDecoding（125 KB < 192 KB UB arena + 3x GQA 复用 + 1 次批量 HardEvent::V_S 替代 PIPE_ALL）"
+      - "Step 3（保留）：S>=128 自动分流至 Cube FIA，实现 B=16 6.409 -> 1.268 ms（5.05x）、B=32 12.519 -> 2.334 ms（5.36x）及 8-NPU Decode 3.29x / Prefill 1.52x"
+    verified_at: "2026-12"
+    source: "https://github.com/DAGroup-PKU/ResearchBoost-Agent/blob/ascend/Flash-QSA-Ascend/README.md"
